@@ -639,7 +639,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             return;
         }
         int uid = u.getUserInfo().getId();
-        LOGGER.info("éditeur : {} « {} » dans la room {}", u.getUserInfo().getUsername(), a, room.getId());
+        LOGGER.debug("éditeur : {} « {} » dans la room {}", u.getUserInfo().getUsername(), a, room.getId());
         switch (a) {
             case "open" -> {
                 openEditors.add(uid);
@@ -655,7 +655,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             case "export" -> sendExport(u, room);
             case "check", "test" -> {
                 String source = receive(uid, in);
-                LOGGER.info("RoomScript {} : source reçue = {} ({} caractères)", a, source != null,
+                LOGGER.debug("RoomScript {} : source reçue = {} ({} caractères)", a, source != null,
                         source == null ? 0 : source.length());
                 if (source == null) return;
                 try {
@@ -769,7 +769,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     private void sendLog(User u, String lvl, String msg) {
         JsonObject o = logMsg(lvl, msg);
         boolean ok = PluginChannel.send(u, CHANNEL, o.toString());
-        LOGGER.info("RoomScript → {} [{}] envoyé={} : {}", u.getUserInfo().getUsername(), lvl, ok,
+        LOGGER.debug("RoomScript → {} [{}] envoyé={} : {}", u.getUserInfo().getUsername(), lvl, ok,
                 msg.length() > 80 ? msg.substring(0, 80) + "…" : msg);
     }
 
