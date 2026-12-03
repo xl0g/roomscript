@@ -64,6 +64,38 @@ au demarrage
   construire()
   vider_plateau()
   hud "TETRIS · marche sur la dalle « ▶ Tetris » pour jouer"
+  // l'étiquette au-dessus de la dalle défile comme une enseigne lumineuse
+  local o = 0
+  tant que vrai
+    etiquette t_jouer, fenetre_defilante(texte_enseigne(), o, LARGEUR_ENSEIGNE), "#ffe27a"
+    o += 1
+    attendre VITESSE_ENSEIGNE
+  fin
+fin
+
+// ---------- l'enseigne au-dessus de la dalle ----------
+LARGEUR_ENSEIGNE = 16                     // caractères visibles
+VITESSE_ENSEIGNE = 0.25                   // secondes entre deux pas
+
+fonction texte_enseigne()
+  si en_jeu et joueur != rien alors
+    retour "★ {joueur.nom} joue · score {score} · lignes {lignes} · niveau {niveau}   "
+  fin
+  si record > 0 alors
+    retour "▶ TETRIS · marche ici pour jouer · record : {record} par {record_nom}   "
+  fin
+  retour "▶ TETRIS · marche ici pour jouer · ← → ↑ ↓ espace   "
+fin
+
+// les « largeur » caractères du texte à partir du décalage o, en boucle
+fonction fenetre_defilante(t, o, largeur)
+  local n = longueur(t)
+  si n = 0 alors retour ""
+  local f = ""
+  pour k de 0 a largeur - 1
+    f = f + t[(o + k) % n + 1]
+  fin
+  retour f
 fin
 
 quand entre
@@ -357,6 +389,13 @@ fonction affichage_juste()
     fin
   fin
   retour vrai
+fin
+
+test "l'enseigne défile"
+  verifier fenetre_defilante("ABCDE", 0, 3) = "ABC", "début du texte"
+  verifier fenetre_defilante("ABCDE", 3, 3) = "DEA", "le texte reboucle"
+  verifier fenetre_defilante("ABCDE", 7, 3) = "CDE", "décalage plus long que le texte"
+  verifier longueur(fenetre_defilante(texte_enseigne(), 5, LARGEUR_ENSEIGNE)) = LARGEUR_ENSEIGNE, "toujours la même largeur"
 fin
 
 test "le plateau se construit"
