@@ -1,5 +1,6 @@
 // ================================ LOUP-GAROU ================================
-// Un jeu de rôles secret pour 4 à 18 joueurs. Marche dans n'importe quelle room (pas de plan à changer).
+// Un jeu de rôles secret pour 4 à 18 joueurs, sur une place de village ronde autour d'un feu de camp.
+// Le script construit la place lui-même. Sans la carte (VILLAGE = faux), il marche dans n'importe quelle room.
 // Tout ce qui est secret passe par des fenêtres privées (rôles, choix de la nuit, votes) : le chat reste libre.
 //
 // Dans le chat :
@@ -23,6 +24,20 @@ DEBAT = 60                     // secondes de débat le jour
 VOTE = 30                      // secondes pour voter
 CHASSEUR_T = 20                // secondes pour le tir du chasseur
 
+// ---------- La carte (VILLAGE = faux : pas de place, pas de téléportation) ----------
+VILLAGE = vrai
+CENTRE_X = 19                  // le feu de camp
+CENTRE_Y = 9
+RAYON = 6                      // la place du village
+RAYON_SIEGES = 5               // le cercle des sièges
+CIMETIERE = zone(11, 16, 15, 18)
+HALL = zone(4, 2, 8, 13)
+C_NUIT = 11                    // couleurs des dalles Banzai : bleu la nuit
+C_JOUR = 13                    // jaune le jour
+C_SIEGE = 10                   // cyan : un siège occupé
+C_MORT = 0                     // noir : le siège d'un mort
+C_FEU = 14                     // orange
+
 LOUP = "loup"
 VOYANTE = "voyante"
 SORCIERE = "sorciere"
@@ -44,6 +59,10 @@ sauve = faux
 empoisonne = rien
 tir_chasseur = rien
 debat_fin = 0
+sol = []                       // les dalles de la place
+sol_cases = []                 // leurs cases (même ordre)
+sieges = []                    // les cases des sièges, autour du feu
+feu = rien
 
 // ============================== les règles (sans room : testées plus bas) ==============================
 // les rôles pour n joueurs, à distribuer au hasard
@@ -146,6 +165,64 @@ fonction est_admin(j)
   retour j.nom dans ADMINS
 fin
 
+// ============================== la place du village ==============================
+fonction cases_place()
+  local out = []
+  pour y de CENTRE_Y - RAYON a CENTRE_Y + RAYON
+    pour x de CENTRE_X - RAYON a CENTRE_X + RAYON
+      si (x - CENTRE_X) * (x - CENTRE_X) + (y - CENTRE_Y) * (y - CENTRE_Y) <= RAYON * RAYON + 1 alors ajouter(out, case(x, y))
+    fin
+  fin
+  retour out
+fin
+
+fonction calculer_sieges()
+  sieges = []
+  pour k de 1 a MAX_JOUEURS
+    local a = 2 * pi() * (k - 1) / MAX_JOUEURS
+    local c = case(arrondi(CENTRE_X + RAYON_SIEGES * cos(a)), arrondi(CENTRE_Y + RAYON_SIEGES * sin(a)))
+    si c pas dans sieges alors ajouter(sieges, c)
+  fin
+fin
+
+fonction construire_village()
+  calculer_sieges()
+  sol_cases = cases_place()
+  sol = []
+  pour chaque c dans sol_cases
+    ajouter(sol, poser("bb_patch1", c))
+  fin
+  feu = sol[position(sol_cases, case(CENTRE_X, CENTRE_Y))]
+  ambiance(faux)
+fin
+
+fonction dalle_de(c)
+  local i = position(sol_cases, c)
+  si i = 0 alors retour rien
+  retour sol[i]
+fin
+
+// le sol bleu la nuit, jaune le jour ; les sièges des vivants en cyan, ceux des morts en noir
+fonction ambiance(de_nuit)
+  si non VILLAGE alors retour rien
+  si de_nuit alors
+    etat sol, C_NUIT
+  sinon
+    etat sol, C_JOUR
+  fin
+  si feu != rien alors
+    etat feu, C_FEU
+    etiquette feu, "🔥", "#ffb347"
+  fin
+  pour chaque p dans inscrits
+    si p.siege != rien et p.siege > 0 alors
+      local d = dalle_de(sieges[p.siege])
+      si d != rien et p dans vivants alors etat d, C_SIEGE
+      si d != rien et p pas dans vivants alors etat d, C_MORT
+    fin
+  fin
+fin
+
 // ============================== le lobby ==============================
 fonction inscrire(j)
   si phase != "lobby" alors
@@ -204,7 +281,9 @@ fonction lancer(j)
     local p = vivants[i]
     p.role = roles[i]
     p.vivant = vrai
+    p.siege = i
     etiquette p, rien
+    si VILLAGE alors tp p, sieges[i]
   fin
   local loups = []
   pour chaque p dans vivants
@@ -271,6 +350,7 @@ fin
 fonction nuit()
   numero += 1
   phase = "nuit"
+  ambiance(vrai)
   votes_loups = []
   voyante_faite = faux
   sorciere_faite = faux
@@ -316,6 +396,7 @@ fonction nuit()
   si phase = "lobby" alors retour rien
   // le matin
   phase = "jour"
+  ambiance(faux)
   local morts = []
   si victime != rien et non sauve alors ajouter(morts, victime)
   si empoisonne != rien et empoisonne pas dans morts alors ajouter(morts, empoisonne)
@@ -373,6 +454,10 @@ fonction tuer(j, raison)
   retirer(vivants, j)
   j.vivant = faux
   etiquette j, "💀", "#dddddd"
+  si VILLAGE et j.present alors
+    tp j, CIMETIERE
+    ambiance(phase = "nuit")
+  fin
   annoncer "💀 {j.nom} est mort(e), {raison}. C'était : {nom_role(j.role)}."
   si j.role = CHASSEUR et j.present et longueur(vivants) > 0 alors
     tir_chasseur = rien
@@ -411,6 +496,8 @@ fin
 fonction revenir_au_lobby()
   pour chaque p dans inscrits
     etiquette p, rien
+    p.siege = 0
+    si VILLAGE et p.present alors tp p, HALL
   fin
   phase = "lobby"
   inscrits = []
@@ -497,6 +584,7 @@ fin
 
 // ============================== le chat ==============================
 au demarrage
+  si VILLAGE alors construire_village()
   hud_lobby()
 fin
 
@@ -594,4 +682,21 @@ test "le lobby"
   inscrire(moi)
   verifier longueur(inscrits) = 0, "pas d'inscription pendant une partie"
   phase = "lobby"
+fin
+
+test "la place du village"
+  calculer_sieges()
+  verifier longueur(sieges) = MAX_JOUEURS, "{MAX_JOUEURS} sièges, tous différents"
+  local place = cases_place()
+  local dedans = vrai
+  pour chaque c dans sieges
+    si c pas dans place alors dedans = faux
+  fin
+  verifier dedans, "les sièges sont sur la place"
+  verifier case(CENTRE_X, CENTRE_Y) pas dans sieges, "personne n'est assis dans le feu"
+  local isole = vrai
+  pour chaque c dans place
+    si distance(c, case(11, 16)) < 2 ou distance(c, case(15, 16)) < 2 alors isole = faux
+  fin
+  verifier isole, "le cimetière ne touche pas la place (les morts ne reviennent pas)"
 fin
