@@ -1,0 +1,2 @@
+quand entre
+  dire "x"

@@ -1,0 +1,6 @@
+{
+  "name": "RoomScript",
+  "author": "lucas",
+  "main": "roomscript.RoomScriptPlugin",
+  "client": { "script": "client/roomscript.js" }
+}

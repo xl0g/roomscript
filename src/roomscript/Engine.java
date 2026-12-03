@@ -1,0 +1,1476 @@
+package roomscript;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import polaris.hotel.bots.Bot;
+import polaris.hotel.items.interactions.wired.effects.WiredEffectTeleport;
+import polaris.hotel.rooms.Room;
+import polaris.hotel.rooms.RoomChatMessage;
+import polaris.hotel.rooms.RoomChatMessageBubbles;
+import polaris.hotel.rooms.RoomTile;
+import polaris.hotel.rooms.RoomUnit;
+import polaris.hotel.rooms.RoomUnitType;
+import polaris.hotel.rooms.RoomUserRotation;
+import polaris.hotel.users.User;
+import polaris.hotel.users.UserGender;
+import polaris.hotel.users.UserItem;
+import polaris.hotel.wired.core.WiredFreezeUtil;
+import polaris.messages.outgoing.rooms.users.RoomUserStatusComposer;
+import polaris.messages.outgoing.rooms.users.RoomUserWhisperComposer;
+import polaris.messages.outgoing.rooms.users.RoomUsersComposer;
+import roomscript.Ast.*;
+import roomscript.Values.Furni;
+import roomscript.Values.Npc;
+import roomscript.Values.Player;
+import roomscript.Values.Tile;
+import roomscript.Values.Zone;
+
+/** Le script d'une room en marche : ses variables, ses minuteries et ses gestionnaires en cours. */
+final class Engine {
+    static final int MAX_STEPS = 200_000;
+    static final int MAX_TASKS = 300;
+    static final int MAX_DEPTH = 64;
+    static final int MAX_MSGS_PER_SEC = 40;
+    static final int MAX_LIST = 10_000;
+    static final int MAX_BOTS = 60;
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_BOT_ID =
+            new java.util.concurrent.atomic.AtomicInteger(1_900_000_000);
+    private static final Object NIL = new Object();
+
+    final int roomId;
+    final Room room;
+    private final Program prog;
+    private final RoomScriptPlugin plugin;
+    private final ConcurrentHashMap<String, Object> globals = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, ConcurrentHashMap<String, Object>> playerVars = new ConcurrentHashMap<>();
+    private final Set<Thread> threads = ConcurrentHashMap.newKeySet();
+    private final List<ScheduledFuture<?>> timers = new ArrayList<>();
+    final Set<Integer> present = ConcurrentHashMap.newKeySet();
+    /** Les bots créés par le script : supprimés quand il s'arrête. */
+    private final ConcurrentHashMap<Integer, Bot> bots = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, ConcurrentHashMap<String, Object>> botVars = new ConcurrentHashMap<>();
+    /** Les furnis temporaires posés par le script (poser) : enlevés quand il s'arrête. */
+    private final ConcurrentHashMap<Integer, UserItem> placed = new ConcurrentHashMap<>();
+
+    /** Une barre de vie au-dessus d'un objet de la room (catégorie 10 furni, 100 avatar / bot). */
+    record Bar(String kind, int cat, int id, double v, double m, String label, String color) {}
+
+    final ConcurrentHashMap<String, Bar> bars = new ConcurrentHashMap<>();
+
+    // Mode test (sans room, voir test/RunTest.java) : les tags sont fournis, les états et messages sont affichés.
+    Map<String, List<Furni>> testTags = new HashMap<>();
+    final Map<Integer, Integer> testStates = new ConcurrentHashMap<>();
+    final List<String> testOut = Collections.synchronizedList(new ArrayList<>());
+    /** Mode test : les vérifications qui ont échoué (« ligne N : message »). */
+    final List<String> testFailures = Collections.synchronizedList(new ArrayList<>());
+    int testChecks;
+    /** Mode test : position et type des furnis de la vraie room (id → [x, y, z, rot, type]). */
+    final Map<Integer, Object[]> testFurni = new HashMap<>();
+    boolean testEcho;
+    Player testPlayer;
+    static final int MAX_PLACED = 1000;
+    volatile String hud = "";
+    private final AtomicBoolean overlayDirty = new AtomicBoolean();
+    private final AtomicInteger tasks = new AtomicInteger();
+    private volatile boolean running = true;
+    /** Les droits du propriétaire de la room (null : mode test, aucune limite). */
+    Policy.Owner owner;
+    private long rateWindow;
+    private int rateCount;
+    private volatile long lastOverloadLog;
+
+    static final class Ctx {
+        final HashMap<String, Object> locals = new HashMap<>();
+        int steps;
+        int depth;
+        boolean noWait;
+    }
+
+    static final class StopSignal extends RuntimeException {
+        StopSignal() {
+            super(null, null, false, false);
+        }
+    }
+
+    static final class BreakSignal extends RuntimeException {
+        BreakSignal() {
+            super(null, null, false, false);
+        }
+    }
+
+    static final class ReturnSignal extends RuntimeException {
+        final Object value;
+
+        ReturnSignal(Object value) {
+            super(null, null, false, false);
+            this.value = value;
+        }
+    }
+
+    interface Matcher {
+        Object match(Handler h, Ctx c);
+    }
+
+    Engine(RoomScriptPlugin plugin, Room room, Program prog) {
+        this.plugin = plugin;
+        this.room = room;
+        this.roomId = room == null ? 0 : room.getId();
+        this.prog = prog;
+    }
+
+    /** Arrête un test trop long (mode test). */
+    void halt() {
+        running = false;
+    }
+
+    boolean isRunning() {
+        return running;
+    }
+
+    // --- cycle de vie -------------------------------------------------------------------------
+    void start() {
+        for (User u : room.getCurrentUsers().values()) present.add(u.getUserInfo().getId());
+        Ctx init = new Ctx();
+        init.noWait = true;
+        try {
+            exec(prog.init(), init);
+        } catch (ScriptError e) {
+            plugin.log(roomId, "err", e.toString());
+        } catch (StopSignal | BreakSignal | ReturnSignal ignored) {
+        }
+        for (Handler h : prog.handlers()) {
+            if (h.kind() == Kind.TIMER) {
+                double sec;
+                try {
+                    sec = num(eval(h.arg(), new Ctx()), h.line()) * h.factor();
+                } catch (ScriptError e) {
+                    plugin.log(roomId, "err", e.toString());
+                    continue;
+                }
+                if (sec < 0.5) {
+                    plugin.log(roomId, "warn", "ligne " + h.line() + " : intervalle minimum 0,5 s (corrigé)");
+                    sec = 0.5;
+                }
+                long ms = (long) (sec * 1000);
+                AtomicBoolean busy = new AtomicBoolean();
+                timers.add(plugin.scheduler().scheduleAtFixedRate(() -> {
+                    if (!running || !busy.compareAndSet(false, true)) return;
+                    boolean started = spawn(() -> {
+                        try {
+                            exec(h.body(), new Ctx());
+                        } finally {
+                            busy.set(false);
+                        }
+                    });
+                    if (!started) busy.set(false);
+                }, ms, ms, TimeUnit.MILLISECONDS));
+            } else if (h.kind() == Kind.DEMARRAGE) {
+                spawn(() -> exec(h.body(), new Ctx()));
+            }
+        }
+        plugin.broadcastOverlay(this); // les joueurs déjà là apprennent si le script écoute le clavier
+    }
+
+    void stop() {
+        running = false;
+        for (ScheduledFuture<?> f : timers) f.cancel(false);
+        timers.clear();
+        for (Thread t : threads) t.interrupt();
+        for (Bot b : bots.values()) removeBot(b);
+        bots.clear();
+        removePlaced(new ArrayList<>(placed.values()));
+        placed.clear();
+        bars.clear();
+        hud = "";
+        plugin.broadcastOverlay(this);
+    }
+
+    /** Lance un gestionnaire dans son propre fil (virtuel) ; false s'il y en a déjà trop. */
+    private boolean spawn(Runnable body) {
+        if (!running) return false;
+        if (tasks.incrementAndGet() > MAX_TASKS) {
+            tasks.decrementAndGet();
+            long now = System.currentTimeMillis();
+            if (now - lastOverloadLog > 5000) {
+                lastOverloadLog = now;
+                plugin.log(roomId, "warn", "trop de gestionnaires en cours (" + MAX_TASKS + ") : des événements sont ignorés");
+            }
+            return false;
+        }
+        Thread t = Thread.ofVirtual().name("roomscript-" + roomId).unstarted(() -> {
+            try {
+                body.run();
+            } catch (StopSignal | BreakSignal | ReturnSignal ignored) {
+            } catch (ScriptError e) {
+                plugin.log(roomId, "err", e.toString());
+            } catch (Throwable e) {
+                plugin.log(roomId, "err", "erreur interne : " + e);
+            } finally {
+                threads.remove(Thread.currentThread());
+                tasks.decrementAndGet();
+            }
+        });
+        threads.add(t);
+        t.start();
+        return true;
+    }
+
+    // --- événements ---------------------------------------------------------------------------
+    private void fire(Kind kind, User u, Map<String, Object> binds, Matcher m) {
+        if (!running) return;
+        for (Handler h : prog.handlers()) {
+            if (h.kind() != kind) continue;
+            Ctx c = new Ctx();
+            if (u != null) c.locals.put("moi", player(u));
+            c.locals.putAll(binds);
+            if (m != null) {
+                c.noWait = true;
+                Object match;
+                try {
+                    match = m.match(h, c);
+                } catch (ScriptError e) {
+                    plugin.log(roomId, "err", e.toString());
+                    continue;
+                } catch (RuntimeException e) {
+                    continue;
+                }
+                if (match == null) continue;
+                if (match instanceof Furni f) c.locals.put("furni", f);
+                c.noWait = false;
+                c.steps = 0;
+            }
+            spawn(() -> exec(h.body(), c));
+        }
+    }
+
+    void onEnter(User u) {
+        present.add(u.getUserInfo().getId());
+        fire(Kind.ENTRE, u, Map.of(), null);
+    }
+
+    void onExit(User u) {
+        if (!present.remove(u.getUserInfo().getId())) return;
+        fire(Kind.SORT, u, Map.of(), null);
+    }
+
+    void onLeaveTile(User u, int fx, int fy, int tx, int ty) {
+        if (!hasHandler(Kind.QUITTE)) return;
+        Set<Integer> from = idsAt(fx, fy), to = idsAt(tx, ty);
+        fire(Kind.QUITTE, u, Map.of(), (h, c) -> {
+            Object target = eval(h.arg(), c);
+            Object a = keyAt(target, fx, fy, from);
+            if (a == null) return null;
+            return Objects.equals(a, keyAt(target, tx, ty, to)) ? null : a;
+        });
+    }
+
+    void onArriveTile(User u, int fx, int fy, int tx, int ty) {
+        if (!hasHandler(Kind.MARCHE)) return;
+        Set<Integer> from = idsAt(fx, fy), to = idsAt(tx, ty);
+        fire(Kind.MARCHE, u, Map.of(), (h, c) -> {
+            Object target = eval(h.arg(), c);
+            Object a = keyAt(target, tx, ty, to);
+            if (a == null) return null;
+            return Objects.equals(a, keyAt(target, fx, fy, from)) ? null : a;
+        });
+    }
+
+    void onClick(User u, UserItem item) {
+        if (!hasHandler(Kind.CLIQUE)) return;
+        Furni clicked = new Furni(item.getId());
+        fire(Kind.CLIQUE, u, Map.of("cible", clicked), (h, c) -> matchesFurni(eval(h.arg(), c), item) ? clicked : null);
+    }
+
+    /** Clic sur un avatar ou un bot (par l'id de son unité dans la room). */
+    void onClickUnit(User u, int unitId) {
+        if (!hasHandler(Kind.CLIQUE)) return;
+        Object clicked = null;
+        for (Map.Entry<Integer, Bot> en : bots.entrySet()) {
+            RoomUnit unit = en.getValue().getRoomUnit();
+            if (unit != null && unit.getId() == unitId) clicked = new Npc(en.getKey());
+        }
+        if (clicked == null) {
+            for (User other : room.getCurrentUsers().values()) {
+                if (other.getRoomUnit() != null && other.getRoomUnit().getId() == unitId) clicked = player(other);
+            }
+        }
+        if (clicked == null) return;
+        Object target = clicked;
+        fire(Kind.CLIQUE, u, Map.of("cible", clicked), (h, c) -> matchesUnit(eval(h.arg(), c), target) ? target : null);
+    }
+
+    private boolean matchesUnit(Object target, Object clicked) {
+        if (target instanceof List<?> l) {
+            for (Object o : snapshot(l)) if (matchesUnit(o, clicked)) return true;
+            return false;
+        }
+        return eq(target, clicked);
+    }
+
+    void onTalk(User u, String text) {
+        if (!hasHandler(Kind.DIT)) return;
+        fire(Kind.DIT, u, Map.of("message", text), (h, c) -> {
+            if (h.arg() == null) return Boolean.TRUE;
+            return eq(eval(h.arg(), c), text.trim()) ? Boolean.TRUE : null;
+        });
+    }
+
+    static final Set<String> KEYS = Set.of("gauche", "droite", "haut", "bas", "espace");
+
+    void onMenu(User u, String id, int choice, String label) {
+        fire(Kind.CHOISIT, u, Map.of("choix", (double) choice, "choix_texte", label, "menu_id", id), (h, c) -> {
+            if (h.arg() == null) return Boolean.TRUE;
+            return eq(eval(h.arg(), c), id) ? Boolean.TRUE : null;
+        });
+    }
+
+    void onKey(User u, String key) {
+        if (!KEYS.contains(key)) return;
+        fire(Kind.TOUCHE, u, Map.of("touche", key), (h, c) -> {
+            if (h.arg() == null) return Boolean.TRUE;
+            return eq(eval(h.arg(), c), key) ? Boolean.TRUE : null;
+        });
+    }
+
+    /** Le script écoute-t-il le clavier ? (le client n'envoie les flèches qu'alors) */
+    boolean wantsKeys() {
+        return hasHandler(Kind.TOUCHE);
+    }
+
+    private boolean hasHandler(Kind k) {
+        for (Handler h : prog.handlers()) if (h.kind() == k) return true;
+        return false;
+    }
+
+    private Set<Integer> idsAt(int x, int y) {
+        Set<Integer> ids = new HashSet<>();
+        try {
+            for (UserItem it : room.getItemsAt(x, y)) ids.add(it.getId());
+        } catch (RuntimeException ignored) {
+        }
+        return ids;
+    }
+
+    /** Ce qui, dans la cible, est sur la case (x, y) : le furni, la case ou la zone ; null si rien. */
+    private Object keyAt(Object target, int x, int y, Set<Integer> idsAt) {
+        if (target instanceof Furni f) return idsAt.contains(f.id()) ? f : null;
+        if (target instanceof Tile t) return t.x() == x && t.y() == y ? t : null;
+        if (target instanceof Zone z) return z.contains(x, y) ? z : null;
+        if (target instanceof String s) {
+            String want = Lexer.fold(s);
+            for (int id : idsAt) {
+                UserItem it = room.getUserItem(id);
+                if (it != null && Lexer.fold(it.getBaseItem().getName()).equals(want)) return new Furni(id);
+            }
+            return null;
+        }
+        if (target instanceof List<?> l) {
+            for (Object o : snapshot(l)) {
+                Object k = keyAt(o, x, y, idsAt);
+                if (k != null) return k;
+            }
+        }
+        return null;
+    }
+
+    private boolean matchesFurni(Object target, UserItem item) {
+        if (target instanceof Furni f) return f.id() == item.getId();
+        if (target instanceof String s) return Lexer.fold(item.getBaseItem().getName()).equals(Lexer.fold(s));
+        if (target instanceof Tile t) return t.x() == item.getX() && t.y() == item.getY();
+        if (target instanceof Zone z) return z.contains(item.getX(), item.getY());
+        if (target instanceof List<?> l) {
+            for (Object o : snapshot(l)) if (matchesFurni(o, item)) return true;
+        }
+        return false;
+    }
+
+    // --- instructions -------------------------------------------------------------------------
+    private void step(Ctx c, int line) {
+        if (!running) throw new StopSignal();
+        if (++c.steps > MAX_STEPS)
+            throw new ScriptError(line, "trop d'instructions d'affilée (boucle sans fin ? ajoute un « attendre »)");
+    }
+
+    void exec(List<Stmt> body, Ctx c) {
+        for (Stmt s : body) execStmt(s, c);
+    }
+
+    private void execStmt(Stmt s, Ctx c) {
+        step(c, s.line());
+        switch (s) {
+            case Assign a -> assign(a, c);
+            case Local l -> c.locals.put(l.name(), eval(l.value(), c));
+            case If i -> {
+                for (int k = 0; k < i.conds().size(); k++) {
+                    if (truthy(eval(i.conds().get(k), c))) {
+                        exec(i.bodies().get(k), c);
+                        return;
+                    }
+                }
+                exec(i.otherwise(), c);
+            }
+            case While w -> {
+                try {
+                    while (truthy(eval(w.cond(), c))) {
+                        step(c, w.line());
+                        exec(w.body(), c);
+                    }
+                } catch (BreakSignal ignored) {
+                }
+            }
+            case ForEach f -> {
+                Object iter = eval(f.iter(), c);
+                if (!(iter instanceof List<?> l)) throw new ScriptError(f.line(), "« pour chaque » a besoin d'une liste, pas de " + typeName(iter));
+                try {
+                    for (Object o : snapshot(l)) {
+                        step(c, f.line());
+                        c.locals.put(f.var(), o);
+                        exec(f.body(), c);
+                    }
+                } catch (BreakSignal ignored) {
+                }
+            }
+            case ForRange f -> {
+                double from = num(eval(f.from(), c), f.line()), to = num(eval(f.to(), c), f.line());
+                double stepv = to >= from ? 1 : -1;
+                try {
+                    for (double v = from; stepv > 0 ? v <= to : v >= to; v += stepv) {
+                        step(c, f.line());
+                        c.locals.put(f.var(), v);
+                        exec(f.body(), c);
+                    }
+                } catch (BreakSignal ignored) {
+                }
+            }
+            case Repeat r -> {
+                long n = (long) num(eval(r.count(), c), r.line());
+                try {
+                    for (long k = 0; k < n; k++) {
+                        step(c, r.line());
+                        exec(r.body(), c);
+                    }
+                } catch (BreakSignal ignored) {
+                }
+            }
+            case Wait w -> {
+                if (c.noWait) throw new ScriptError(w.line(), "« attendre » n'est pas permis ici");
+                double sec = num(eval(w.amount(), c), w.line()) * w.factor();
+                sec = Math.max(0, Math.min(3600, sec));
+                c.steps = 0;
+                try {
+                    if (room != null) Thread.sleep((long) (sec * 1000));
+                } catch (InterruptedException e) {
+                    throw new StopSignal();
+                }
+                if (!running) throw new StopSignal();
+            }
+            case Stop st -> throw new StopSignal();
+            case Break b -> throw new BreakSignal();
+            case Return r -> throw new ReturnSignal(r.value() == null ? null : eval(r.value(), c));
+            case Cmd cmd -> command(cmd, c);
+            case ExprStmt e -> eval(e.e(), c);
+            default -> throw new ScriptError(s.line(), "instruction inconnue");
+        }
+    }
+
+    private void assign(Assign a, Ctx c) {
+        Object value = eval(a.value(), c);
+        if (!a.op().equals("=")) {
+            Object old = eval(a.target(), c);
+            value = a.op().equals("+=") ? add(old, value, a.line()) : num(old, a.line()) - num(value, a.line());
+        }
+        switch (a.target()) {
+            case Var v -> {
+                if (c.locals.containsKey(v.name()) || v.name().equals("moi") || v.name().equals("furni")
+                        || v.name().equals("message")) {
+                    c.locals.put(v.name(), value);
+                } else {
+                    globals.put(v.name(), value == null ? NIL : value);
+                }
+            }
+            case Get g -> setProp(eval(g.obj(), c), g.name(), value, g.line());
+            case Index ix -> {
+                Object obj = eval(ix.obj(), c);
+                if (!(obj instanceof List<?> l)) throw new ScriptError(ix.line(), "[…] s'utilise sur une liste");
+                int i = index(l, eval(ix.idx(), c), ix.line());
+                @SuppressWarnings("unchecked")
+                List<Object> lo = (List<Object>) l;
+                synchronized (lo) {
+                    lo.set(i, value);
+                }
+            }
+            default -> throw new ScriptError(a.line(), "affectation impossible");
+        }
+    }
+
+    // --- expressions --------------------------------------------------------------------------
+    Object eval(Expr e, Ctx c) {
+        return switch (e) {
+            case Num n -> n.v();
+            case Str s -> s.v();
+            case Lit l -> l.v();
+            case Interp in -> {
+                StringBuilder sb = new StringBuilder();
+                for (Expr part : in.parts()) sb.append(text(eval(part, c)));
+                yield sb.toString();
+            }
+            case Var v -> lookup(v, c);
+            case TagRef t -> room == null
+                    ? new ArrayList<Object>(testTags.getOrDefault(t.name(), List.of()))
+                    : new ArrayList<Object>(plugin.taggedFurni(room, t.name()));
+            case ListLit l -> {
+                List<Object> out = newList();
+                for (Expr item : l.items()) out.add(eval(item, c));
+                yield out;
+            }
+            case Bin b -> binary(b, c);
+            case Un u -> u.op().equals("non") ? !truthy(eval(u.a(), c)) : -num(eval(u.a(), c), u.line());
+            case Get g -> getProp(eval(g.obj(), c), g.name(), g.line());
+            case Index ix -> {
+                Object obj = eval(ix.obj(), c);
+                if (obj instanceof String s) {
+                    int i = (int) num(eval(ix.idx(), c), ix.line());
+                    if (i < 1 || i > s.length()) yield null;
+                    yield String.valueOf(s.charAt(i - 1));
+                }
+                if (!(obj instanceof List<?> l)) throw new ScriptError(ix.line(), "[…] s'utilise sur une liste, pas sur " + typeName(obj));
+                List<Object> snap = snapshot(l);
+                double d = num(eval(ix.idx(), c), ix.line());
+                int i = (int) d;
+                if (i < 0) i = snap.size() + 1 + i; // l[-1] : le dernier
+                yield (i >= 1 && i <= snap.size()) ? snap.get(i - 1) : null;
+            }
+            case Call call -> call(call, c);
+            default -> throw new ScriptError(e.line(), "expression inconnue");
+        };
+    }
+
+    private Object lookup(Var v, Ctx c) {
+        if (c.locals.containsKey(v.name())) return c.locals.get(v.name());
+        Object g = globals.get(v.name());
+        if (g != null) return g == NIL ? null : g;
+        return switch (v.name()) {
+            case "joueurs" -> players();
+            case "moi", "furni", "message" -> null;
+            default -> null;
+        };
+    }
+
+    private Object binary(Bin b, Ctx c) {
+        String op = b.op();
+        if (op.equals("ou")) return truthy(eval(b.a(), c)) || truthy(eval(b.b(), c));
+        if (op.equals("et")) return truthy(eval(b.a(), c)) && truthy(eval(b.b(), c));
+        Object x = eval(b.a(), c), y = eval(b.b(), c);
+        int line = b.line();
+        return switch (op) {
+            case "+" -> add(x, y, line);
+            case "-" -> num(x, line) - num(y, line);
+            case "*" -> num(x, line) * num(y, line);
+            case "/" -> {
+                double d = num(y, line);
+                if (d == 0) throw new ScriptError(line, "division par zéro");
+                yield num(x, line) / d;
+            }
+            case "%" -> {
+                double d = num(y, line);
+                if (d == 0) throw new ScriptError(line, "modulo par zéro");
+                double r = num(x, line) % d;
+                yield r < 0 ? r + Math.abs(d) : r;
+            }
+            case "==" -> eq(x, y);
+            case "!=" -> !eq(x, y);
+            case "<", ">", "<=", ">=" -> {
+                // comparaison numérique « normale » : -0 et 0 sont égaux (Double.compare les distingue)
+                double dx = 0, dy = 0;
+                boolean str = x instanceof String sx0 && y instanceof String;
+                if (!str) {
+                    dx = num(x, line);
+                    dy = num(y, line);
+                }
+                int cmp = str ? ((String) x).compareToIgnoreCase((String) y) : (dx < dy ? -1 : (dx > dy ? 1 : 0));
+                yield switch (op) {
+                    case "<" -> cmp < 0;
+                    case ">" -> cmp > 0;
+                    case "<=" -> cmp <= 0;
+                    default -> cmp >= 0;
+                };
+            }
+            case "dans" -> contains(y, x);
+            default -> throw new ScriptError(line, "opérateur inconnu " + op);
+        };
+    }
+
+    private Object add(Object x, Object y, int line) {
+        if (x instanceof List<?> lx) {
+            List<Object> out = newList();
+            out.addAll(snapshot(lx));
+            if (y instanceof List<?> ly) out.addAll(snapshot(ly));
+            else out.add(y);
+            return out;
+        }
+        if (x instanceof String || y instanceof String || x instanceof Player || y instanceof Player
+                || x instanceof Npc || y instanceof Npc)
+            return text(x) + text(y);
+        return num(x, line) + num(y, line);
+    }
+
+    /** item dans conteneur : élément d'une liste, morceau d'un texte, joueur sur une case / zone / un furni. */
+    private boolean contains(Object container, Object item) {
+        if (container == null) return false;
+        if ((item instanceof Player || item instanceof Npc) && !(container instanceof String)) {
+            if (container instanceof List<?> l) {
+                for (Object o : snapshot(l)) {
+                    if (o instanceof Player || o instanceof Npc ? eq(o, item) : isOn(item, o)) return true;
+                }
+                return false;
+            }
+            return isOn(item, container);
+        }
+        if (container instanceof List<?> l) {
+            for (Object o : snapshot(l)) if (eq(o, item)) return true;
+            return false;
+        }
+        if (container instanceof String s) return s.toLowerCase(Locale.ROOT).contains(text(item).toLowerCase(Locale.ROOT));
+        if (item instanceof Furni f) {
+            UserItem it = room.getUserItem(f.id());
+            return it != null && matchesFurni(container, it);
+        }
+        if (item instanceof Tile t) return keyAt(container, t.x(), t.y(), idsAt(t.x(), t.y())) != null;
+        return eq(container, item);
+    }
+
+    private boolean isOn(Object who, Object target) {
+        RoomUnit unit = unitOf(who);
+        if (unit == null) return false;
+        int x = unit.getX(), y = unit.getY();
+        return keyAt(target, x, y, idsAt(x, y)) != null;
+    }
+
+    /** L'avatar d'un joueur ou d'un bot du script (null s'il n'est plus là). */
+    RoomUnit unitOf(Object o) {
+        if (o instanceof Player p) {
+            User u = room.getUser(p.id());
+            return u == null ? null : u.getRoomUnit();
+        }
+        if (o instanceof Npc n) {
+            Bot b = bots.get(n.id());
+            return b == null ? null : b.getRoomUnit();
+        }
+        return null;
+    }
+
+    // --- propriétés ---------------------------------------------------------------------------
+    private Object getProp(Object obj, String name, int line) {
+        switch (obj) {
+            case Player p -> {
+                switch (name) {
+                    case "nom" -> {
+                        return p.name();
+                    }
+                    case "id" -> {
+                        return (double) p.id();
+                    }
+                    case "x", "y" -> {
+                        User u = room.getUser(p.id());
+                        if (u == null || u.getRoomUnit() == null) return null;
+                        return (double) (name.equals("x") ? u.getRoomUnit().getX() : u.getRoomUnit().getY());
+                    }
+                    case "case" -> {
+                        User u = room.getUser(p.id());
+                        if (u == null || u.getRoomUnit() == null) return null;
+                        return new Tile(u.getRoomUnit().getX(), u.getRoomUnit().getY());
+                    }
+                    case "present", "la" -> {
+                        return room.getUser(p.id()) != null;
+                    }
+                    default -> {
+                        Map<String, Object> vars = playerVars.get(p.id());
+                        Object v = vars == null ? null : vars.get(name);
+                        return v == NIL ? null : v;
+                    }
+                }
+            }
+            case Npc n -> {
+                Bot b = bots.get(n.id());
+                RoomUnit unit = b == null ? null : b.getRoomUnit();
+                switch (name) {
+                    case "id" -> {
+                        return (double) n.id();
+                    }
+                    case "nom" -> {
+                        return b == null ? null : b.getName();
+                    }
+                    case "present", "la", "vivant" -> {
+                        return unit != null;
+                    }
+                    case "x", "y" -> {
+                        if (unit == null) return null;
+                        return (double) (name.equals("x") ? unit.getX() : unit.getY());
+                    }
+                    case "case" -> {
+                        return unit == null ? null : new Tile(unit.getX(), unit.getY());
+                    }
+                    case "bouge" -> {
+                        return unit != null && unit.isWalking();
+                    }
+                    default -> {
+                        Map<String, Object> vars = botVars.get(n.id());
+                        Object v = vars == null ? null : vars.get(name);
+                        return v == NIL ? null : v;
+                    }
+                }
+            }
+            case Furni f -> {
+                if (name.equals("id")) return (double) f.id();
+                if (room == null && name.equals("etat")) return (double) testStates.getOrDefault(f.id(), 0);
+                if (room == null) {
+                    Object[] d = testFurni.get(f.id());
+                    if (d == null) return null;
+                    return switch (name) {
+                        case "x" -> (double) (int) d[0];
+                        case "y" -> (double) (int) d[1];
+                        case "z", "hauteur" -> d[2];
+                        case "rot", "rotation" -> (double) (int) d[3];
+                        case "type", "nom" -> d[4];
+                        case "case" -> new Tile((int) d[0], (int) d[1]);
+                        default -> null;
+                    };
+                }
+                UserItem it = room.getUserItem(f.id());
+                if (it == null) return null;
+                return switch (name) {
+                    case "x" -> (double) it.getX();
+                    case "y" -> (double) it.getY();
+                    case "z", "hauteur" -> it.getZ();
+                    case "rot", "rotation" -> (double) it.getRotation();
+                    case "type", "nom" -> it.getBaseItem().getName();
+                    case "case" -> new Tile(it.getX(), it.getY());
+                    case "etat" -> {
+                        String ex = it.getExtradata();
+                        try {
+                            yield Double.parseDouble(ex);
+                        } catch (Exception e) {
+                            yield ex;
+                        }
+                    }
+                    default -> throw new ScriptError(line, "un furni n'a pas de propriété « " + name + " » (x, y, z, rot, type, etat, case)");
+                };
+            }
+            case Tile t -> {
+                return switch (name) {
+                    case "x" -> (double) t.x();
+                    case "y" -> (double) t.y();
+                    default -> throw new ScriptError(line, "une case n'a que x et y");
+                };
+            }
+            case List<?> l -> {
+                if (name.equals("longueur") || name.equals("taille")) return (double) l.size();
+                throw new ScriptError(line, "une liste n'a que .longueur");
+            }
+            case String s -> {
+                if (name.equals("longueur") || name.equals("taille")) return (double) s.length();
+                throw new ScriptError(line, "un texte n'a que .longueur");
+            }
+            case null -> throw new ScriptError(line, "« rien » n'a pas de propriété « " + name + " »");
+            default -> throw new ScriptError(line, typeName(obj) + " n'a pas de propriété « " + name + " »");
+        }
+    }
+
+    private void setProp(Object obj, String name, Object value, int line) {
+        if (obj instanceof Player p) {
+            if (Set.of("nom", "id", "x", "y", "case", "present", "la").contains(name))
+                throw new ScriptError(line, "« " + name + " » d'un joueur ne se change pas (utilise tp pour le déplacer)");
+            playerVars.computeIfAbsent(p.id(), k -> new ConcurrentHashMap<>()).put(name, value == null ? NIL : value);
+            return;
+        }
+        if (obj instanceof Npc n) {
+            if (Set.of("nom", "id", "x", "y", "case", "present", "la", "vivant", "bouge").contains(name))
+                throw new ScriptError(line, "« " + name + " » d'un bot ne se change pas");
+            botVars.computeIfAbsent(n.id(), k -> new ConcurrentHashMap<>()).put(name, value == null ? NIL : value);
+            return;
+        }
+        if (obj instanceof Furni f && name.equals("etat")) {
+            UserItem it = room.getUserItem(f.id());
+            if (it != null) setState(it, (int) num(value, line));
+            return;
+        }
+        throw new ScriptError(line, "impossible de changer « " + name + " » de " + typeName(obj));
+    }
+
+    // --- fonctions ----------------------------------------------------------------------------
+    private Object call(Call call, Ctx c) {
+        int line = call.line();
+        Func f = prog.funcs().get(call.name());
+        if (f != null) {
+            if (call.args().size() != f.params().size())
+                throw new ScriptError(line, call.name() + " attend " + f.params().size() + " valeur(s)");
+            if (c.depth >= MAX_DEPTH) throw new ScriptError(line, "trop d'appels imbriqués (récursion sans fin ?)");
+            Ctx inner = new Ctx();
+            inner.depth = c.depth + 1;
+            inner.steps = c.steps;
+            inner.noWait = c.noWait;
+            for (String k : List.of("moi", "furni", "message"))
+                if (c.locals.containsKey(k)) inner.locals.put(k, c.locals.get(k));
+            for (int i = 0; i < f.params().size(); i++) inner.locals.put(f.params().get(i), eval(call.args().get(i), c));
+            try {
+                exec(f.body(), inner);
+                return null;
+            } catch (ReturnSignal r) {
+                return r.value;
+            } finally {
+                c.steps = inner.steps;
+            }
+        }
+        List<Object> a = new ArrayList<>();
+        for (Expr e : call.args()) a.add(eval(e, c));
+        return Builtins.call(this, call.name().toLowerCase(Locale.ROOT), a, line);
+    }
+
+    // --- commandes ----------------------------------------------------------------------------
+    /** Les joueurs visés : un joueur (ou une liste de joueurs) en premier argument, sinon « moi ». */
+    private List<Object> targets(List<Object> a, int restMin, Ctx c, String cmd, int line, boolean required) {
+        if (a.size() > restMin && !a.isEmpty()) {
+            Object first = a.get(0);
+            if (first instanceof Player || first instanceof Npc) {
+                a.remove(0);
+                return List.of(first);
+            }
+            if (first instanceof List<?> l && snapshot(l).stream().allMatch(o -> o instanceof Player || o instanceof Npc)
+                    && (!l.isEmpty() || a.size() > restMin)) {
+                a.remove(0);
+                return snapshot(l);
+            }
+            if (first == null && a.size() > restMin) {
+                a.remove(0);
+                return List.of();
+            }
+        }
+        Object moi = c.locals.get("moi");
+        if (moi instanceof Player p) return List.of((Object) p);
+        if (required) throw new ScriptError(line, "« " + cmd + " » : quel joueur ? (ici il n'y a pas de « moi », écris par ex. « " + cmd + " j, … »)");
+        return List.of();
+    }
+
+    private void command(Cmd cmd, Ctx c) {
+        int line = cmd.line();
+        List<Object> a = new ArrayList<>();
+        for (Expr e : cmd.args()) a.add(eval(e, c));
+        if (cmd.name().equals("verifier")) {
+            if (a.isEmpty()) throw new ScriptError(line, "verifier condition [, \"message\"]");
+            if (room == null) testChecks++;
+            if (!truthy(a.get(0))) {
+                String msg = "ligne " + line + " : " + (a.size() > 1 ? text(a.get(1)) : "vérification ratée");
+                if (room == null) testFailures.add(msg);
+                else plugin.log(roomId, "warn", "vérification ratée, " + msg);
+            }
+            return;
+        }
+        if (room == null) {
+            testCommand(cmd.name(), a, line);
+            return;
+        }
+        switch (cmd.name()) {
+            case "dire" -> {
+                List<Object> ts = targets(a, 1, c, "dire", line, false);
+                String msg = join(a);
+                if (ts.isEmpty() && !c.locals.containsKey("moi")) announce(msg);
+                for (Object t : ts) {
+                    if (t instanceof Player p) whisper(room.getUser(p.id()), msg);
+                    else if (t instanceof Npc n && bots.get(n.id()) != null && allowMsg()) bots.get(n.id()).talk(clip(msg));
+                }
+            }
+            case "annoncer" -> announce(join(a));
+            case "parler" -> {
+                List<Object> ts = targets(a, 1, c, "parler", line, true);
+                String msg = join(a);
+                for (Object t : ts) {
+                    if (!allowMsg()) break;
+                    if (t instanceof Player p) {
+                        User u = room.getUser(p.id());
+                        if (u != null) plugin.say(room, u, clip(msg));
+                    } else if (t instanceof Npc n && bots.get(n.id()) != null) {
+                        bots.get(n.id()).talk(clip(msg));
+                    }
+                }
+            }
+            case "tp", "marcher" -> {
+                String name = cmd.name();
+                List<Object> ts = targets(a, 1, c, name, line, true);
+                if (a.isEmpty()) throw new ScriptError(line, name + " : où ? (ex. « " + name + " #depart » ou « " + name + " z, case(3, 4) »)");
+                for (Object t : ts) {
+                    RoomUnit unit = unitOf(t);
+                    if (unit == null) continue;
+                    Tile dest = tileOf(a.get(0), line);
+                    if (dest == null) continue;
+                    RoomTile rt = room.getLayout().getTile((short) dest.x(), (short) dest.y());
+                    if (rt == null) throw new ScriptError(line, name + " : la case (" + dest.x() + ", " + dest.y() + ") n'est pas dans la room");
+                    if (name.equals("tp")) WiredEffectTeleport.teleportUnitToTile(unit, rt);
+                    else unit.setGoalLocation(rt);
+                }
+            }
+            case "effet" -> {
+                List<Object> ts = targets(a, 1, c, "effet", line, true);
+                if (a.isEmpty()) throw new ScriptError(line, "effet : quel numéro ? (0 pour enlever)");
+                int id = (int) num(a.get(0), line);
+                if (owner != null) {
+                    String why = plugin.policy().checkEffect(owner, id);
+                    if (why != null) throw new ScriptError(line, "effet : " + why);
+                }
+                for (Object t : ts) {
+                    RoomUnit unit = unitOf(t);
+                    if (unit != null) room.giveEffect(unit, id, -1);
+                }
+            }
+            case "geler", "liberer", "expulser" -> {
+                List<Object> ts = targets(a, 0, c, cmd.name(), line, true);
+                for (Object t : ts) {
+                    if (!(t instanceof Player p)) continue;
+                    User u = room.getUser(p.id());
+                    if (u == null || u.getRoomUnit() == null) continue;
+                    RoomUnit unit = u.getRoomUnit();
+                    switch (cmd.name()) {
+                        case "geler" -> {
+                            if (!WiredFreezeUtil.isFrozen(unit)) WiredFreezeUtil.freeze(room, unit, 218, false);
+                        }
+                        case "liberer" -> {
+                            if (WiredFreezeUtil.isFrozen(unit)) WiredFreezeUtil.unfreeze(room, unit);
+                        }
+                        default -> {
+                            if (!room.isOwner(u)) room.kickUser(u, false);
+                        }
+                    }
+                }
+            }
+            case "supprimer" -> {
+                if (a.isEmpty()) throw new ScriptError(line, "supprimer : quel bot ou furni posé ?");
+                for (Object o : flatten(a.get(0))) {
+                    if (o == null) continue;
+                    if (o instanceof Furni f) {
+                        UserItem it = placed.remove(f.id());
+                        if (it == null) throw new ScriptError(line, "supprimer : seuls les furnis posés par le script (poser) se suppriment");
+                        removePlaced(List.of(it));
+                        continue;
+                    }
+                    if (!(o instanceof Npc n)) throw new ScriptError(line, "supprimer : seuls les bots et furnis créés par le script se suppriment");
+                    Bot b = bots.remove(n.id());
+                    if (b != null) removeBot(b);
+                    botVars.remove(n.id());
+                }
+            }
+            case "barre" -> {
+                if (a.isEmpty()) throw new ScriptError(line, "barre : ex. « barre z, z.pv, 2 » ou « barre z, rien »");
+                Object target = a.get(0);
+                Object v = a.size() > 1 ? a.get(1) : null;
+                for (Object o : flatten(target)) {
+                    String key = barKey(o, line);
+                    if (key == null) continue;
+                    if (v == null) {
+                        bars.remove("b:" + key);
+                    } else {
+                        double max = a.size() > 2 ? num(a.get(2), line) : 100;
+                        String label = a.size() > 3 ? text(a.get(3)) : "";
+                        String[] k = key.split(":");
+                        bars.put("b:" + key, new Bar("b", Integer.parseInt(k[0]), Integer.parseInt(k[1]), num(v, line), max, clip(label), ""));
+                    }
+                }
+                overlayChanged();
+            }
+            case "etiquette" -> {
+                if (a.isEmpty()) throw new ScriptError(line, "etiquette : ex. « etiquette z, \"♔\" » ou « etiquette z, rien »");
+                Object t = a.size() > 1 ? a.get(1) : null;
+                String color = a.size() > 2 ? text(a.get(2)) : "#ffffff";
+                if (!color.matches("#[0-9a-fA-F]{3,8}|[a-z]{3,20}")) color = "#ffffff";
+                for (Object o : flatten(a.get(0))) {
+                    String key = barKey(o, line);
+                    if (key == null) continue;
+                    if (t == null) {
+                        bars.remove("l:" + key);
+                    } else {
+                        String[] k = key.split(":");
+                        bars.put("l:" + key, new Bar("l", Integer.parseInt(k[0]), Integer.parseInt(k[1]), 0, 0, clip(text(t)), color));
+                    }
+                }
+                overlayChanged();
+            }
+            case "projectile" -> {
+                if (a.size() < 2) throw new ScriptError(line, "projectile de, vers [, \"couleur\" [, taille [, \"explosion\"]]]");
+                String from = barKey(a.get(0), line), to = barKey(a.get(1), line);
+                if (from == null || to == null) return;
+                String color = a.size() > 2 ? text(a.get(2)) : "#ffe066";
+                if (!color.matches("#[0-9a-fA-F]{3,8}|[a-z]{3,20}")) color = "#ffe066";
+                int size = a.size() > 3 ? (int) Math.max(2, Math.min(40, num(a.get(3), line))) : 6;
+                boolean boom = a.size() > 4 && truthy(a.get(4));
+                plugin.broadcastFx(this, from, to, color, size, boom);
+            }
+            case "menu" -> {
+                List<Object> ts = targets(a, 2, c, "menu", line, true);
+                if (a.size() < 3 || !(a.get(2) instanceof List<?> opts))
+                    throw new ScriptError(line, "menu j, \"id\", \"Titre\", [\"choix 1\", \"choix 2\"]");
+                List<String> labels = new ArrayList<>();
+                for (Object o : snapshot(opts)) labels.add(clip(text(o)));
+                for (Object t : ts) {
+                    if (t instanceof Player p) {
+                        User u = room.getUser(p.id());
+                        if (u != null) plugin.sendMenu(u, text(a.get(0)), clip(text(a.get(1))), labels);
+                    }
+                }
+            }
+            case "hud" -> {
+                hud = a.isEmpty() || a.get(0) == null ? "" : clip(join(a));
+                overlayChanged();
+            }
+            case "basculer" -> {
+                if (a.isEmpty()) throw new ScriptError(line, "basculer : quels furnis ?");
+                for (UserItem it : items(a.get(0), line)) {
+                    int count = Math.max(1, it.getBaseItem().getStateCount());
+                    int cur;
+                    try {
+                        cur = Integer.parseInt(it.getExtradata().trim());
+                    } catch (Exception e) {
+                        cur = 0;
+                    }
+                    setState(it, (cur + 1) % count);
+                }
+            }
+            case "etat" -> {
+                if (a.size() < 2) throw new ScriptError(line, "etat : il faut les furnis et l'état (ex. « etat #lampe, 1 »)");
+                int s = (int) num(a.get(1), line);
+                for (UserItem it : items(a.get(0), line)) setState(it, s);
+            }
+            case "deplacer" -> {
+                if (a.size() < 2) throw new ScriptError(line, "deplacer : ex. « deplacer #bloc, case(3, 4) » ou « deplacer #bloc, 3, 4 »");
+                Tile t = a.get(1) instanceof Tile tt ? tt : (a.size() >= 3 ? new Tile((int) num(a.get(1), line), (int) num(a.get(2), line)) : tileOf(a.get(1), line));
+                List<UserItem> its = items(a.get(0), line);
+                if (its.isEmpty() || t == null) return;
+                RoomTile rt = room.getLayout().getTile((short) t.x(), (short) t.y());
+                if (rt == null) throw new ScriptError(line, "deplacer : la case (" + t.x() + ", " + t.y() + ") n'est pas dans la room");
+                UserItem it = its.get(0);
+                int rot = a.size() >= 4 ? (int) num(a.get(3), line) : it.getRotation();
+                Object res = room.moveFurniTo(it, rt, rot, null);
+                if (res != null && !res.toString().equals("NONE"))
+                    plugin.log(roomId, "warn", "ligne " + line + " : déplacement refusé (" + res + ")");
+            }
+            case "log" -> plugin.log(roomId, "log", join(a));
+            default -> throw new ScriptError(line, "commande inconnue " + cmd.name());
+        }
+    }
+
+    private void testCommand(String name, List<Object> a, int line) {
+        if (name.equals("etat") || name.equals("basculer")) {
+            for (Object o : flatten(a.isEmpty() ? null : a.get(0))) {
+                if (!(o instanceof Furni f)) throw new ScriptError(line, name + " : furni attendu, pas " + typeName(o));
+                int v = name.equals("etat") ? (int) num(a.get(1), line) : testStates.getOrDefault(f.id(), 0) + 1;
+                testStates.put(f.id(), v);
+            }
+            return;
+        }
+        if (!Set.of("annoncer", "dire", "log", "hud", "parler").contains(name)) return; // marcher, etiquette… : rien à montrer
+        String msg = name + " " + join(a);
+        testOut.add(msg);
+        if (testEcho && !name.equals("hud")) System.out.println("  [" + msg + "]");
+    }
+
+    private static List<Object> flatten(Object o) {
+        if (o instanceof List<?> l) return snapshot(l);
+        List<Object> one = new ArrayList<>();
+        one.add(o);
+        return one;
+    }
+
+    /** « catégorie:id » de l'objet affiché au-dessus duquel on met une barre. */
+    private String barKey(Object o, int line) {
+        if (o instanceof Furni f) return "10:" + f.id();
+        if (o instanceof Player || o instanceof Npc) {
+            RoomUnit unit = unitOf(o);
+            return unit == null ? null : "100:" + unit.getId();
+        }
+        if (o == null) return null;
+        throw new ScriptError(line, "barre : il faut un furni, un joueur ou un bot, pas " + typeName(o));
+    }
+
+    /** Les barres et le bandeau ont changé : on les renvoie aux joueurs (regroupé, 15 fois par seconde au plus). */
+    void overlayChanged() {
+        if (room == null) return;
+        if (overlayDirty.compareAndSet(false, true)) {
+            plugin.scheduler().schedule(() -> {
+                overlayDirty.set(false);
+                plugin.broadcastOverlay(this);
+            }, 66, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    // --- furnis temporaires ----------------------------------------------------------------------
+    Furni placeFurni(String name, Tile t, int rot, int line) {
+        if (room == null) { // mode test : un furni fictif, à sa place
+            int fid = NEXT_BOT_ID.incrementAndGet();
+            if (t != null) testFurni.put(fid, new Object[] {t.x(), t.y(), 0.0, rot, name});
+            return new Furni(fid);
+        }
+        if (placed.size() >= MAX_PLACED) throw new ScriptError(line, "trop de furnis posés (" + MAX_PLACED + " max)");
+        if (t == null) return null;
+        polaris.hotel.items.Item base = polaris.Emulator.getGameEnvironment().getItemManager().getItem(name);
+        if (base == null) throw new ScriptError(line, "poser : furni inconnu « " + name + " »");
+        if (owner != null) {
+            int same = 0;
+            for (UserItem p : placed.values()) if (p.getBaseItem() == base) same++;
+            String why = plugin.policy().checkFurni(owner, base, same);
+            if (why != null) throw new ScriptError(line, "poser : " + why);
+        }
+        RoomTile tile = room.getLayout().getTile((short) t.x(), (short) t.y());
+        if (tile == null) throw new ScriptError(line, "poser : la case (" + t.x() + ", " + t.y() + ") n'est pas dans la room");
+        int id = room.getWiredRuntime().nextTemporaryItemId();
+        if (id < 0) return null;
+        UserItem item = polaris.Emulator.getGameEnvironment().getItemManager().createTemporaryItem(id, base, "0");
+        if (item == null) return null;
+        item.markTemporary(room.getOwnerId());
+        Object err = room.placeFloorFurniAt(item, tile, rot, null);
+        if (err != null && !err.toString().equals("NONE")) {
+            plugin.log(roomId, "warn", "ligne " + line + " : impossible de poser " + name + " (" + err + ")");
+            return null;
+        }
+        placed.put(item.getId(), item);
+        return new Furni(item.getId());
+    }
+
+    /** Met un état sur une liste de furnis (mode test compris). */
+    void setStates(List<Object> furnis, int state) {
+        for (Object o : furnis) {
+            if (!(o instanceof Furni f)) continue;
+            if (room == null) {
+                testStates.put(f.id(), state);
+                continue;
+            }
+            UserItem it = room.getUserItem(f.id());
+            if (it != null) setState(it, state);
+        }
+    }
+
+    private void removePlaced(List<UserItem> items) {
+        if (room == null || items.isEmpty()) return;
+        for (UserItem it : items) {
+            if (bars.remove("b:10:" + it.getId()) != null | bars.remove("l:10:" + it.getId()) != null) overlayChanged();
+        }
+        try {
+            room.getItemManager().removeTemporaryItems(new ArrayList<>(items));
+        } catch (RuntimeException e) {
+            plugin.log(roomId, "warn", "retrait de furnis : " + e);
+        }
+    }
+
+    // --- bots ---------------------------------------------------------------------------------
+    Npc spawnBot(String name, String figure, Tile t, int line) {
+        if (room == null) return new Npc(NEXT_BOT_ID.incrementAndGet()); // mode test
+        if (bots.size() >= MAX_BOTS) throw new ScriptError(line, "trop de bots (" + MAX_BOTS + " max)");
+        if (t == null) throw new ScriptError(line, "creer_bot : sur quelle case ?");
+        RoomTile tile = room.getLayout().getTile((short) t.x(), (short) t.y());
+        if (tile == null) throw new ScriptError(line, "creer_bot : la case (" + t.x() + ", " + t.y() + ") n'est pas dans la room");
+        String botName = Policy.cleanName(name.isEmpty() ? "Bot" : name);
+        if (botName.length() > 25) botName = botName.substring(0, 25);
+        if (owner != null) {
+            String why = plugin.policy().checkBot(owner, botName, bots.size());
+            if (why != null) throw new ScriptError(line, "creer_bot : " + why);
+        }
+        int id = NEXT_BOT_ID.incrementAndGet();
+        Bot bot = new Bot(id, botName, "", figure, UserGender.M, room.getOwnerId(), room.getOwnerName());
+        bot.setCanWalk(false); // pas de promenade au hasard : il va là où le script l'envoie
+        RoomUnit unit = new RoomUnit();
+        unit.setRotation(RoomUserRotation.SOUTH);
+        unit.setLocation(tile);
+        double z = room.getTopHeightAt(tile.x, tile.y);
+        unit.setPreviousLocationZ(z);
+        unit.setZ(z);
+        unit.setPathFinderRoom(room);
+        unit.setRoomUnitType(RoomUnitType.BOT);
+        unit.setCanWalk(true);
+        bot.setRoomUnit(unit);
+        bot.setRoom(room);
+        room.addBot(bot);
+        bots.put(id, bot);
+        room.sendComposer(new RoomUsersComposer(bot).compose());
+        room.sendComposer(new RoomUserStatusComposer(unit).compose());
+        return new Npc(id);
+    }
+
+    private void removeBot(Bot b) {
+        RoomUnit unit = b.getRoomUnit();
+        if (unit != null) {
+            boolean had = bars.remove("b:100:" + unit.getId()) != null;
+            had |= bars.remove("l:100:" + unit.getId()) != null;
+            if (had) overlayChanged();
+        }
+        try {
+            room.removeBot(b);
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    List<Object> botList() {
+        List<Object> out = newList();
+        if (room == null) return out;
+        List<Integer> ids = new ArrayList<>(bots.keySet());
+        Collections.sort(ids);
+        for (int id : ids) out.add(new Npc(id));
+        return out;
+    }
+
+    // --- actions sur la room ------------------------------------------------------------------
+    private synchronized boolean allowMsg() {
+        long now = System.currentTimeMillis();
+        if (now - rateWindow > 1000) {
+            rateWindow = now;
+            rateCount = 0;
+        }
+        return ++rateCount <= MAX_MSGS_PER_SEC;
+    }
+
+    private static String clip(String s) {
+        return s.length() > 400 ? s.substring(0, 400) : s;
+    }
+
+    void whisper(User u, String msg) {
+        if (u == null || u.getClient() == null || u.getRoomUnit() == null || msg.isEmpty() || !allowMsg()) return;
+        RoomChatMessage m = new RoomChatMessage(clip(msg), u.getRoomUnit(), RoomChatMessageBubbles.WIRED);
+        u.getClient().sendResponse(new RoomUserWhisperComposer(m));
+    }
+
+    void announce(String msg) {
+        if (msg.isEmpty()) return;
+        for (User u : room.getCurrentUsers().values()) {
+            if (u == null || u.getClient() == null || u.getRoomUnit() == null) continue;
+            RoomChatMessage m = new RoomChatMessage(clip(msg), u.getRoomUnit(), RoomChatMessageBubbles.WIRED);
+            u.getClient().sendResponse(new RoomUserWhisperComposer(m));
+        }
+    }
+
+    private void setState(UserItem it, int s) {
+        it.setExtradata(String.valueOf(s));
+        it.needsUpdate(true);
+        room.updateItemState(it);
+        try {
+            RoomTile origin = room.getLayout().getTile(it.getX(), it.getY());
+            if (origin != null) {
+                room.updateTiles(room.getLayout().getTilesAt(origin, it.getBaseItem().getWidth(),
+                        it.getBaseItem().getLength(), it.getRotation()));
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    /** Une case où aller : un furni, une case, une case au hasard d'une zone ou d'une liste. */
+    Tile tileOf(Object target, int line) {
+        if (room == null) { // mode test
+            if (target instanceof Tile t) return t;
+            if (target instanceof Zone z) return new Tile(z.x1(), z.y1());
+            if (target instanceof Furni f && testFurni.get(f.id()) != null)
+                return new Tile((int) testFurni.get(f.id())[0], (int) testFurni.get(f.id())[1]);
+            if (target instanceof List<?> l && !l.isEmpty()) return tileOf(snapshot(l).get(0), line);
+            return new Tile(0, 0);
+        }
+        switch (target) {
+            case Tile t -> {
+                return t;
+            }
+            case Furni f -> {
+                UserItem it = room.getUserItem(f.id());
+                return it == null ? null : new Tile(it.getX(), it.getY());
+            }
+            case Player p -> {
+                User u = room.getUser(p.id());
+                return u == null || u.getRoomUnit() == null ? null : new Tile(u.getRoomUnit().getX(), u.getRoomUnit().getY());
+            }
+            case Npc n -> {
+                RoomUnit unit = unitOf(n);
+                return unit == null ? null : new Tile(unit.getX(), unit.getY());
+            }
+            case Zone z -> {
+                List<Tile> ok = new ArrayList<>();
+                for (int x = Math.min(z.x1(), z.x2()); x <= Math.max(z.x1(), z.x2()); x++)
+                    for (int y = Math.min(z.y1(), z.y2()); y <= Math.max(z.y1(), z.y2()); y++)
+                        if (room.getLayout().getTile((short) x, (short) y) != null) ok.add(new Tile(x, y));
+                return ok.isEmpty() ? null : ok.get(ThreadLocalRandom.current().nextInt(ok.size()));
+            }
+            case String s -> {
+                List<UserItem> its = items(s, line);
+                if (its.isEmpty()) return null;
+                UserItem it = its.get(ThreadLocalRandom.current().nextInt(its.size()));
+                return new Tile(it.getX(), it.getY());
+            }
+            case List<?> l -> {
+                List<Object> snap = snapshot(l);
+                if (snap.isEmpty()) return null;
+                return tileOf(snap.get(ThreadLocalRandom.current().nextInt(snap.size())), line);
+            }
+            case null -> {
+                return null;
+            }
+            default -> throw new ScriptError(line, "on ne peut pas aller vers " + typeName(target));
+        }
+    }
+
+    /** Les furnis désignés : un furni, une liste, un type (« lt_lava »), une case ou une zone. */
+    List<UserItem> items(Object target, int line) {
+        List<UserItem> out = new ArrayList<>();
+        if (room == null) return out; // mode test
+        switch (target) {
+            case Furni f -> {
+                UserItem it = room.getUserItem(f.id());
+                if (it != null) out.add(it);
+            }
+            case List<?> l -> {
+                for (Object o : snapshot(l)) out.addAll(items(o, line));
+            }
+            case String s -> {
+                String want = Lexer.fold(s);
+                for (UserItem it : room.getFloorItems())
+                    if (Lexer.fold(it.getBaseItem().getName()).equals(want)) out.add(it);
+            }
+            case Tile t -> out.addAll(room.getItemsAt(t.x(), t.y()));
+            case Zone z -> {
+                for (UserItem it : room.getFloorItems()) if (z.contains(it.getX(), it.getY())) out.add(it);
+            }
+            case null -> {}
+            default -> throw new ScriptError(line, "ce n'est pas un furni : " + typeName(target));
+        }
+        return out;
+    }
+
+    List<Object> players() {
+        List<Object> out = newList();
+        if (room == null) {
+            if (testPlayer != null) out.add(testPlayer);
+            return out;
+        }
+        for (User u : room.getCurrentUsers().values()) out.add(player(u));
+        return out;
+    }
+
+    static Player player(User u) {
+        return new Player(u.getUserInfo().getId(), u.getUserInfo().getUsername());
+    }
+
+    // --- valeurs ------------------------------------------------------------------------------
+    static List<Object> newList() {
+        return Collections.synchronizedList(new ArrayList<>());
+    }
+
+    static List<Object> snapshot(List<?> l) {
+        synchronized (l) {
+            return new ArrayList<>(l);
+        }
+    }
+
+    static boolean truthy(Object v) {
+        if (v == null) return false;
+        if (v instanceof Boolean b) return b;
+        if (v instanceof Double d) return d != 0;
+        if (v instanceof String s) return !s.isEmpty();
+        if (v instanceof List<?> l) return !l.isEmpty();
+        return true;
+    }
+
+    static double num(Object v, int line) {
+        if (v == null) return 0;
+        if (v instanceof Double d) return d;
+        if (v instanceof Boolean b) return b ? 1 : 0;
+        if (v instanceof String s) {
+            try {
+                return Double.parseDouble(s.trim().replace(',', '.'));
+            } catch (NumberFormatException e) {
+                throw new ScriptError(line, "« " + s + " » n'est pas un nombre");
+            }
+        }
+        throw new ScriptError(line, "un nombre est attendu, pas " + typeName(v));
+    }
+
+    static int index(List<?> l, Object idx, int line) {
+        int i = (int) num(idx, line);
+        if (i < 0) i = l.size() + 1 + i;
+        if (i < 1 || i > l.size()) throw new ScriptError(line, "position " + i + " hors de la liste (1 à " + l.size() + ")");
+        return i - 1;
+    }
+
+    static boolean eq(Object a, Object b) {
+        if (a == null || b == null) return a == b;
+        if (a instanceof Double x && b instanceof Double y) return x.doubleValue() == y.doubleValue();
+        if (a instanceof Player x && b instanceof Player y) return x.id() == y.id();
+        if (a instanceof String x && b instanceof String y) return x.equalsIgnoreCase(y);
+        if ((a instanceof Double && b instanceof String) || (a instanceof String && b instanceof Double))
+            return text(a).equalsIgnoreCase(text(b).trim());
+        if (a instanceof Player x && b instanceof String y) return x.name().equalsIgnoreCase(y);
+        if (a instanceof String x && b instanceof Player y) return y.name().equalsIgnoreCase(x);
+        return a.equals(b);
+    }
+
+    static String fmt(double d) {
+        if (d == Math.rint(d) && Math.abs(d) < 1e15) return Long.toString((long) d);
+        String s = String.format(Locale.ROOT, "%.2f", d);
+        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    /** Le texte d'une valeur, pour les messages (rien → texte vide). */
+    static String text(Object v) {
+        return switch (v) {
+            case null -> "";
+            case Double d -> fmt(d);
+            case Boolean b -> b ? "vrai" : "faux";
+            case Player p -> p.name();
+            case Npc n -> "bot " + n.id();
+            case Furni f -> "furni " + f.id();
+            case Tile t -> "(" + t.x() + ", " + t.y() + ")";
+            case Zone z -> "zone(" + z.x1() + ", " + z.y1() + ", " + z.x2() + ", " + z.y2() + ")";
+            case List<?> l -> {
+                StringBuilder sb = new StringBuilder("[");
+                for (Object o : snapshot(l)) {
+                    if (sb.length() > 1) sb.append(", ");
+                    sb.append(o instanceof String s ? "\"" + s + "\"" : (o == null ? "rien" : text(o)));
+                }
+                yield sb.append("]").toString();
+            }
+            default -> String.valueOf(v);
+        };
+    }
+
+    static String join(List<Object> a) {
+        StringBuilder sb = new StringBuilder();
+        for (Object o : a) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(o == null ? "rien" : text(o));
+        }
+        return sb.toString();
+    }
+
+    static String typeName(Object v) {
+        return switch (v) {
+            case null -> "rien";
+            case Double d -> "un nombre";
+            case String s -> "un texte";
+            case Boolean b -> "un booléen";
+            case Player p -> "un joueur";
+            case Npc n -> "un bot";
+            case Furni f -> "un furni";
+            case Tile t -> "une case";
+            case Zone z -> "une zone";
+            case List<?> l -> "une liste";
+            default -> "une valeur";
+        };
+    }
+
+    RoomScriptPlugin plugin() {
+        return plugin;
+    }
+}
