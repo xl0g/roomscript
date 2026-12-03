@@ -41,22 +41,54 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
 La référence complète du langage est dans [`res/IA.md`](res/IA.md), le texte même que reçoit l'IA d'un joueur.
 [`LANGAGE.md`](LANGAGE.md) en est le résumé.
 
-## Droits : le script agit avec ceux du propriétaire de la room
+## Permissions
 
-- **Écrire ou lancer un script** : il faut la permission `acc_roomscript`. Elle est créée au premier lancement pour
-  tous les rangs, et se règle dans `permission_definitions`.
-- **Furnis posés par un script** :
-  - ceux que le propriétaire **peut acheter au catalogue** : page visible pour son rang, HC si la page l'exige, pas
-    une édition limitée ;
-  - les autres (rares, LTD, pages staff) seulement s'il en **possède au moins autant** ;
-  - jamais de furni à interaction sensible : téléporteur, distributeur, cadeau, vêtement, wired…
-- **Effets** : jamais un effet bloqué pour son rang (la règle de l'émulateur). Il faut que l'effet soit en vente pour
-  lui, qu'il le possède, ou que son rang ait `cmd_enable`.
-- **Bots** : son rang doit avoir accès à la page Bots du catalogue. 40 bots au plus (réglage
-  `roomscript.bots.max`), 60 avec `acc_unlimited_bots`. Un bot ne peut pas porter le nom d'un joueur, et son nom
-  passe par le filtre de mots.
-- **Garde-fous techniques** : 200 000 instructions d'affilée, 300 blocs en cours, 40 messages par seconde et 1 000
-  furnis posés par room. Les bots et furnis du script disparaissent quand il s'arrête.
+Un script agit toujours avec les droits du **propriétaire de la room** (son rang, son HC, ce qu'il possède), même
+quand c'est un joueur avec des droits dans la room qui l'écrit. Personne ne peut donc obtenir par un script plus que
+ce que son rang lui permet ailleurs dans l'hôtel.
+
+### Les clés de permission utilisées
+
+| Clé | Effet sur RoomScript | Valeur par défaut |
+|---|---|---|
+| `acc_roomscript` | Écrire, enregistrer et lancer des scripts. Il faut l'avoir **et** être propriétaire de la room (ou avoir des droits dedans). Le script d'une room ne se lance pas si le rang du propriétaire ne l'a pas. | créée au premier lancement, **tous les rangs** |
+| `cmd_enable` | Le script peut donner n'importe quel effet non bloqué, comme le ferait `:enable`. | celle de l'hôtel |
+| `acc_unlimited_bots` | Jusqu'à 60 bots par script au lieu de `roomscript.bots.max`. | celle de l'hôtel |
+| `acc_floorplan_editor` | Pas utilisée par le plugin, mais nécessaire pour coller dans l'éditeur de plan un plan écrit par une IA. | staff seulement en général |
+
+Les permissions se règlent comme les autres, par rang, dans `permission_definitions`. Exemple : réserver RoomScript
+au rang 2 (HC) et plus.
+
+```sql
+UPDATE permission_definitions SET rank_1 = 0 WHERE permission_key = 'acc_roomscript';
+```
+
+Le plugin relit ces valeurs à chaque démarrage de l'émulateur.
+
+### Les règles liées au catalogue
+
+| Le script veut… | Autorisé si… |
+|---|---|
+| poser un furni (`poser`, `remplir`) | le propriétaire **peut l'acheter au catalogue** : la page et ses dossiers parents sont visibles, son rang atteint le `min_rank` de la page, il est HC si la page ou l'offre est HC, et ce n'est pas une édition limitée. Sinon, il doit **en posséder au moins autant** (inventaire et rooms) que le script en pose. |
+| poser un furni à interaction sensible (téléporteur, distributeur, cadeau, vêtement, trophée, wired…) | **jamais**. Sont acceptées seulement les interactions de base : `default`, `multiheight`, `gate`, `pressureplate`, `dice`, `game_upcounter`, `battlebanzai_tile`, `freeze_tile`, `colorwheel`, `obstacle`, `roller`, `bed`, `water`, `water_item`, `recolorable`, `football`. |
+| donner un effet (`effet`) | l'effet n'est **pas bloqué pour son rang** (la règle de l'émulateur), **et** son rang a `cmd_enable`, ou l'effet (`avatar_effectN`) est en vente pour lui, ou il le possède. |
+| créer un bot (`creer_bot`) | son rang a accès à une page **Bots** du catalogue, il reste sous la limite de bots, et le nom n'est pas celui d'un joueur existant. Le nom passe aussi par le filtre de mots. |
+
+Le catalogue est relu toutes les 5 minutes : ouvrir une page à un rang rend ses furnis utilisables par les scripts de
+ce rang. Les furnis posés par un script sont **temporaires**. Ils n'ont pas de ligne en base, ne se ramassent pas, ne
+s'échangent pas et disparaissent quand le script s'arrête : rien n'est créé dans l'économie.
+
+### Réglages
+
+| Réglage (`emulator_settings`) | Rôle | Défaut |
+|---|---|---|
+| `roomscript.bots.max` | bots au plus par script (sans `acc_unlimited_bots`) | 40 |
+
+### Garde-fous techniques (pour tout le monde, staff compris)
+
+200 000 instructions d'affilée sans `attendre`, 300 blocs en cours par room, 40 messages par seconde, 1 000 furnis
+posés par room, une touche de clavier par 0,1 s par joueur, et des scripts de 100 000 caractères au plus. Les bots et
+furnis d'un script sont retirés quand il s'arrête ou que la room se décharge.
 
 ## Installation
 
