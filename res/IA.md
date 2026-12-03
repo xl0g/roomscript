@@ -86,6 +86,10 @@ Joueur : `.nom .x .y .case .present` + variables libres. Furni : `.x .y .z .rot 
 - `bb_patch1` (dalle Banzai, 16 états) : 0 noir, 1 gris, 3 gris à pois violets, 4 magenta, 5 violet-rose, 6 gris à pois
   verts, 7 vert-turquoise, 8 vert, 9 gris à pois bleus, 10 cyan, 11 bleu, 12 gris à pois jaunes, 13 jaune, 14 orange.
   Idéale pour les grilles (Tetris, écran de pixels, échiquier).
+- **Tu ne vois pas le catalogue.** Utilise les furnis listés dans « Types de furnis présents » (le nom technique,
+  le nombre d'états, s'il bloque le passage) ou ceux ci-dessous. S'il te faut un autre furni, demande au joueur d'en
+  poser **un** dans la room puis de refaire « Copier pour l'IA » : tu verras son nom et ses états, et le script pourra
+  en poser des copies avec `poser` / `remplir` (dans la limite de ses droits). N'invente jamais un nom de furni.
 - Furnis utiles : `army_c15_crate` (caisse, bloque le passage), `army_c15_gate` (portail, 2 états), `tiki_torch`
   (torche, 2 états), `easter_r26_elvenarcher`, `hween13_castleturret1/2/3`, `hween_c15_purecrystal1/2/3`,
   `hween_c15_evilcrystal1/2/3` (tours), `lt_lava` (lave).

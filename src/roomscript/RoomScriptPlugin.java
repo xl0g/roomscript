@@ -9,6 +9,7 @@ import java.sql.Statement;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -871,6 +872,23 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         // furnis
         List<UserItem> items = new ArrayList<>(room.getFloorItems());
         items.sort((x, y) -> x.getY() != y.getY() ? Integer.compare(x.getY(), y.getY()) : Integer.compare(x.getX(), y.getX()));
+        // une ligne par type : ce qu'on peut faire avec (états, taille, interaction)
+        Map<String, UserItem> types = new TreeMap<>();
+        Map<String, Integer> typeCount = new HashMap<>();
+        for (UserItem it : items) {
+            types.putIfAbsent(it.getBaseItem().getName(), it);
+            typeCount.merge(it.getBaseItem().getName(), 1, Integer::sum);
+        }
+        sb.append("## Types de furnis présents (nom technique à utiliser dans poser / remplir / \"type\")\n");
+        for (Map.Entry<String, UserItem> en : types.entrySet()) {
+            polaris.hotel.items.Item base = en.getValue().getBaseItem();
+            String inter = base.getInteractionType() == null ? "default" : base.getInteractionType().getName();
+            sb.append("- ").append(en.getKey()).append(" ×").append(typeCount.get(en.getKey())).append(" : ")
+                    .append(base.getWidth()).append("x").append(base.getLength()).append(", ")
+                    .append(Math.max(1, base.getStateCount())).append(" état(s), interaction ").append(inter)
+                    .append(base.allowWalk() ? ", on marche dessus" : ", bloque le passage").append('\n');
+        }
+        sb.append('\n');
         sb.append("## Furnis au sol (").append(items.size()).append(") : type (x, y) z rot état [tags]\n");
         int shown = 0;
         for (UserItem it : items) {
