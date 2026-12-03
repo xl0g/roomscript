@@ -127,8 +127,22 @@
         ['Dans le chat', ':tag nom     nommer des furnis par double-clic (:tag seul pour finir)\n:untag       retirer les tags d\'un furni\n:tags        voir les tags      :coords   ta case\n:script      ouvrir l\'éditeur  ·  :script stop / :script start']
     ];
 
+    // Le serveur refuse plus d'un message par 100 ms (anti-flood) : tout passe par une file espacée de 120 ms,
+    // sinon les morceaux d'un long script se perdent et la sauvegarde attend pour rien.
+    var outbox = [], outTimer = null;
+
+    function pumpOut() {
+        if (!outbox.length) {
+            outTimer = null;
+            return;
+        }
+        if (api) api.sendChannel(CH, outbox.shift());
+        outTimer = setTimeout(pumpOut, 120);
+    }
+
     function send(o) {
-        if (api) api.sendChannel(CH, o);
+        outbox.push(o);
+        if (!outTimer) pumpOut();
     }
 
     function el(tag, css, text) {
@@ -270,6 +284,7 @@
         function upload(action) {
             var src = text.value;
             var n = Math.max(1, Math.ceil(src.length / CHUNK));
+            if (n > 1) addLog('info', 'envoi du script en ' + n + ' morceaux…');
             for (var i = 0; i < n; i++) send({ a: action, i: i, n: n, s: src.slice(i * CHUNK, (i + 1) * CHUNK) });
             setError(0, '');
         }
@@ -538,8 +553,9 @@
             keyTimer = null;
             return;
         }
-        send({ a: 'key', k: keyQueue.shift() });
-        keyTimer = setTimeout(pumpKeys, 110); // le serveur refuse plus d'un message par 100 ms
+        if (outbox.length < 3) send({ a: 'key', k: keyQueue.shift() });
+        else keyQueue.shift();
+        keyTimer = setTimeout(pumpKeys, 120);
     }
 
     window.addEventListener('keydown', function (e) {

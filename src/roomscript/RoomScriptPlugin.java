@@ -655,9 +655,16 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             case "export" -> sendExport(u, room);
             case "check", "test" -> {
                 String source = receive(uid, in);
+                LOGGER.info("RoomScript {} : source reçue = {} ({} caractères)", a, source != null,
+                        source == null ? 0 : source.length());
                 if (source == null) return;
-                if (a.equals("check")) checkSource(u, room, source, true);
-                else runTests(u, room, source);
+                try {
+                    if (a.equals("check")) checkSource(u, room, source, true);
+                    else runTests(u, room, source);
+                } catch (Throwable t) {
+                    LOGGER.error("RoomScript {} : erreur", a, t);
+                    sendLog(u, "err", "erreur interne pendant « " + a + " » : " + t);
+                }
             }
             case "save" -> {
                 String source = receive(uid, in);
@@ -760,7 +767,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     }
 
     private void sendLog(User u, String lvl, String msg) {
-        send(u, logMsg(lvl, msg));
+        JsonObject o = logMsg(lvl, msg);
+        boolean ok = PluginChannel.send(u, CHANNEL, o.toString());
+        LOGGER.info("RoomScript → {} [{}] envoyé={} : {}", u.getUserInfo().getUsername(), lvl, ok,
+                msg.length() > 80 ? msg.substring(0, 80) + "…" : msg);
     }
 
     // --- tester : les blocs « test » tournent sans toucher à la room ------------------------------
