@@ -63,6 +63,7 @@ joueur_blanc = rien
 joueur_noir = rien
 ecran = []
 coups_joues = 0
+trajets = []          // les pièces en route : [bot, case d'arrivée, heure du départ]
 
 // ------------------------------ construction ------------------------------
 fonction construire()
@@ -200,7 +201,11 @@ fonction cliquer(j, i)
     pour chaque m dans coups_legaux(trait)
       si m[1] = i alors ajouter(cibles, m[2])
     fin
-    si longueur(cibles) = 0 alors dire j, "Cette pièce ne peut pas bouger."
+    si longueur(cibles) = 0 alors
+      dire j, "Cette pièce ne peut pas bouger."
+    sinon
+      dire j, "{NOMS[abs(B[i])]} sélectionné : clique une case à pois verts (orange pour prendre)."
+    fin
   sinon
     selection = 0
     cibles = []
@@ -219,6 +224,37 @@ fonction jouer_depuis(de, a)
       retour rien
     fin
   fin
+fin
+
+// ------------------------------ déplacer les pièces ------------------------------
+// Une pièce marche jusqu'à sa case ; le cavalier (et la tour du roque) saute. Si une pièce reste bloquée par une
+// autre (room sans « passer à travers les avatars »), elle est téléportée au bout de 2 secondes.
+fonction deplacer_piece(b, i, sauter)
+  si b = rien alors retour rien
+  si sauter alors
+    tp b, cases[i]
+  sinon
+    marcher b, cases[i]
+    ajouter(trajets, [b, i, maintenant()])
+  fin
+fin
+
+toutes les 1 seconde
+  si longueur(trajets) = 0 alors stop
+  local reste = []
+  pour chaque t dans trajets
+    local b = t[1]
+    si b.vivant et b.case != cases[t[2]].case alors
+      si maintenant() - t[3] > 2 et non b.bouge alors
+        tp b, cases[t[2]]
+      sinon si maintenant() - t[3] > 6 alors
+        tp b, cases[t[2]]
+      sinon
+        ajouter(reste, t)
+      fin
+    fin
+  fin
+  trajets = reste
 fin
 
 // ------------------------------ les règles ------------------------------
@@ -406,7 +442,7 @@ fonction jouer(m)
   local b = bot_a[de]
   bot_a[de] = rien
   bot_a[a] = b
-  marcher b, cases[a]
+  deplacer_piece(b, a, abs(p) = 2)
   si abs(p) = 6 et abs(a - de) = 2 alors
     local td = de - 4
     local ta = de - 1
@@ -417,7 +453,7 @@ fonction jouer(m)
     local tb = bot_a[td]
     bot_a[td] = rien
     bot_a[ta] = tb
-    marcher tb, cases[ta]
+    deplacer_piece(tb, ta, vrai)
     annoncer "Roque !"
   fin
   appliquer(m)
@@ -526,6 +562,7 @@ fonction nouvelle_partie()
     B[idx(x, 7)] = 1
     B[idx(x, 8)] = -DEPART[x]
   fin
+  trajets = []
   trait = 1
   r_bk = vrai
   r_bq = vrai
