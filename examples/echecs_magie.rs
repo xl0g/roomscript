@@ -8,6 +8,7 @@
 //   « Nouvelle partie »        : tout remettre en place
 // Jouer : clique sur une de tes pièces (sa case devient jaune, ses coups possibles sont à pois verts, les prises
 // en orange), puis clique sur la case d'arrivée. Les pièces sont des bots qui marchent jusqu'à leur case.
+// On peut aussi taper son coup dans le chat : « e2e4 » (ou « e2 e4 », « e2-e4 »).
 // Règles : échec, mat, pat, roque, prise en passant, promotion (en dame).
 //
 // Le plateau : B[i] pour la case i = (y - 1) * 8 + x ; x de 1 (colonne a) à 8 (h), y de 1 (rangée 8) à 8 (rangée 1).
@@ -89,6 +90,7 @@ fin
 
 quand entre
   dire "Bienvenue aux échecs ! Dalle « Blancs » ou « Noirs » pour jouer à deux, « Contre l'ordi » pour jouer seul."
+  dire "Pour jouer : clique ta pièce puis sa case d'arrivée, ou tape ton coup dans le chat (ex. e2e4)."
 fin
 
 // ------------------------------ les places ------------------------------
@@ -162,12 +164,45 @@ fin
 
 // ------------------------------ les clics ------------------------------
 quand clique cases
-  cliquer(moi, position(cases, cible))
+  local i = position(cases, cible)
+  log "clic de {moi.nom} sur la dalle {nom_case(i)}"
+  cliquer(moi, i)
 fin
 
 quand clique bots()
   local i = position(bot_a, cible)
+  log "clic de {moi.nom} sur la pièce en {nom_case(i)}"
   si i > 0 alors cliquer(moi, i)
+fin
+
+// ------------------------------ jouer au chat : « e2e4 », « e2 e4 » ou « e2-e4 » ------------------------------
+quand dit
+  local m = minuscules(message)
+  local t = ""
+  pour k de 1 a longueur(m)
+    si m[k] != " " et m[k] != "-" alors t = t + m[k]
+  fin
+  si longueur(t) != 4 alors stop
+  local de = case_de_nom(t[1] + t[2])
+  local a = case_de_nom(t[3] + t[4])
+  si de = 0 ou a = 0 alors stop
+  selection = 0
+  cibles = []
+  cliquer(moi, de)
+  si selection = de alors cliquer(moi, a)
+fin
+
+// « e2 » → numéro de case (0 si ce n'est pas une case)
+fonction case_de_nom(n)
+  local c = position("abcdefgh", n[1])
+  local r = position("12345678", n[2])
+  si c = 0 ou r = 0 alors retour 0
+  retour idx(c, 9 - r)
+fin
+
+fonction nom_case(i)
+  si i < 1 alors retour "?"
+  retour "abcdefgh"[col(i)] + texte(9 - ran(i))
 fin
 
 fonction camp_de(j)
@@ -722,4 +757,18 @@ test "les coups interdits sont refusés"
   coup_test("e7", "e5")
   verifier non coup_test("e1", "e3"), "le roi ne saute pas"
   verifier non coup_test("d1", "d3"), "la dame ne traverse pas son pion"
+fin
+
+test "jouer au chat"
+  construire()
+  nouvelle_partie()
+  en_jeu = vrai
+  joueur_blanc = moi
+  joueur_noir = moi
+  verifier case_de_nom("e2") = sq("e2") et case_de_nom("z9") = 0, "lecture des noms de cases"
+  verifier nom_case(sq("e2")) = "e2" et nom_case(sq("h8")) = "h8", "écriture des noms de cases"
+  cliquer(moi, case_de_nom("e2"))
+  verifier selection = sq("e2"), "le pion e2 est sélectionné"
+  cliquer(moi, case_de_nom("e4"))
+  verifier B[sq("e4")] = 1 et trait = -1, "e2-e4 est joué, aux Noirs"
 fin
