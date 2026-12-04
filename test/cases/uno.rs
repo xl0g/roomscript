@@ -27,12 +27,12 @@ PIOCHE_CASE = case(13, 13)     // la pioche, à côté (seulement s'il y a un fu
 // les places des joueurs : des cases libres autour de la table (dans l'ordre où on les remplit)
 SIEGES = [case(9, 14), case(13, 14), case(12, 15), case(9, 15), case(13, 15), case(13, 13)]
 
-// les furnis UNO de la room : la carte qu'ils représentent
-// (les noms exacts sont dans « Copier pour l'IA » → Types de furnis présents)
-FURNIS_CARTES = [["mel_uno_red9", "R9"], ["mel_uno_red2", "R2"], ["mel_uno_redplustwo", "R+2"],
-                 ["mel_uno_yellow3", "J3"], ["mel_uno_yellowreverse", "JI"], ["mel_uno_yellowplustwo", "J+2"],
-                 ["mel_uno_green6", "V6"], ["mel_uno_bluestop", "BS"],
-                 ["mel_uno_colorwheel", "NW"], ["mel_uno_plusfour", "N+4"]]
+// les furnis des cartes : « mel_uno_ » + couleur + valeur (red9, bluestop, greenreverse, yellowplustwo…), et
+// mel_uno_colorwheel (joker), mel_uno_plusfour (+4). Le script en pose une copie au centre de la table (s'il a le
+// droit de les poser : ceux du catalogue, ou ceux que tu possèdes). Au lancement il essaie chaque nom, un toutes
+// les 0,5 s (des erreurs « furni inconnu » dans la console pendant ce temps sont normales).
+COULEURS_FURNI = ["red", "yellow", "green", "blue"]
+ROT_CARTE = 2
 FURNI_DOS = "mel_uno_cardplain"
 
 // Une carte = un texte : la couleur (R rouge, J jaune, V vert, B bleu, N noir = joker) suivie de la valeur
@@ -55,8 +55,11 @@ couleur = "R"                  // la couleur à jouer (change avec un joker)
 actions = []                   // [joueur, action] déposées par les fenêtres et le chat
 table = []                     // les 8 dalles de la table, autour du centre (le centre reste libre pour la carte)
 refus_signale = faux
-montre = rien                  // le furni qui montre la carte du dessus
-maisons = []                   // [furni, case d'origine] pour ranger les furnis après la partie
+carte_sol = rien               // ce qui montre la carte du dessus, au centre : la copie de son furni, ou une dalle
+carte_nom = ""                 // le nom du furni montré
+carte_dalle = faux             // vrai : c'est une dalle de couleur (pas de furni pour cette carte)
+disponibles = []               // les furnis de cartes que le script peut poser (essayés au lancement)
+a_essayer = []
 dit_uno = rien
 
 // ============================== les cartes (testées plus bas) ==============================
@@ -171,26 +174,26 @@ fonction cartes_jouables(main)
 fin
 
 // ============================== la table ==============================
-fonction furni_pour(c)
-  pour chaque f dans FURNIS_CARTES
-    si f[2] = c alors retour f[1]
-  fin
-  // pas le furni exact : un furni de la même valeur (un +2 d'une autre couleur…), sinon de la même couleur
-  local coul = couleur_de(c)
-  pour chaque f dans FURNIS_CARTES
-    si coul != "N" et valeur_de(f[2]) = valeur_de(c) et longueur(valeur_de(c)) > 1 alors retour f[1]
-  fin
-  pour chaque f dans FURNIS_CARTES
-    si couleur_de(f[2]) = coul et (coul != "N" ou valeur_de(f[2]) = valeur_de(c)) alors retour f[1]
-  fin
-  retour rien
+// le nom du furni d'une carte : "R9" → mel_uno_red9, "BS" → mel_uno_bluestop, "V+2" → mel_uno_greenplustwo
+fonction nom_furni(c)
+  si c = "NW" alors retour "mel_uno_colorwheel"
+  si c = "N+4" alors retour "mel_uno_plusfour"
+  local base = "mel_uno_" + COULEURS_FURNI[position(COULEURS, couleur_de(c))]
+  local v = valeur_de(c)
+  si v = "S" alors retour base + "stop"
+  si v = "I" alors retour base + "reverse"
+  si v = "+2" alors retour base + "plustwo"
+  retour base + v
 fin
 
-fonction ranger_furnis()
-  pour chaque m dans maisons
-    si m[1].case != m[2] alors deplacer m[1], m[2]
-    etiquette m[1], rien
+// tous les noms de furnis de cartes, sans doublon
+fonction tous_les_noms()
+  local out = []
+  pour chaque c dans nouveau_paquet()
+    local n = nom_furni(c)
+    si n pas dans out alors ajouter(out, n)
   fin
+  retour out
 fin
 
 fonction preparer_table()
@@ -203,46 +206,35 @@ fonction preparer_table()
     fin
   fin
   etat table, 1
-  maisons = []
-  pour chaque f dans FURNIS_CARTES
-    pour chaque it dans furnis(f[1])
-      ajouter(maisons, [it, it.case])
-    fin
-  fin
-  pour chaque it dans furnis(FURNI_DOS)
-    ajouter(maisons, [it, it.case])
-  fin
 fin
 
 fonction montrer_table()
   local c = defausse[-1]
   si couleur_de(c) != "N" ou couleur != "N" alors etat table, TABLE_COUL[position(COULEURS, couleur)]
-  local nom = furni_pour(c)
-  local f = rien
-  si nom != rien alors f = furnis(nom)[1]
-  si f != montre alors
-    si montre != rien alors
-      pour chaque m dans maisons
-        si m[1] = montre alors deplacer montre, m[2]
-      fin
-      etiquette montre, rien
+  local nom = nom_furni(c)
+  si nom != carte_nom ou carte_sol = rien alors
+    si carte_sol != rien alors supprimer carte_sol
+    carte_sol = rien
+    carte_dalle = faux
+    // la copie du furni de cette carte, posée au centre
+    si nom dans disponibles alors carte_sol = poser(nom, CENTRE, ROT_CARTE)
+    // pas de furni pour cette carte : une dalle de sa couleur
+    si carte_sol = rien alors
+      carte_sol = poser("bb_patch1", CENTRE)
+      carte_dalle = vrai
     fin
-    si f != rien alors
-      deplacer f, CENTRE
-      si f.case != CENTRE alors
-        // refusé (la raison est dans la console) : on montre la carte par son nom au-dessus de la table
-        si non refus_signale alors log "la carte {nom} n'a pas pu aller au centre de la table {CENTRE} : vérifie que la case est libre"
-        refus_signale = vrai
-        f = rien
-      fin
-    fin
-    montre = f
+    carte_nom = nom
   fin
   local texte_carte = nom_carte(c)
   si est_joker(c) alors texte_carte = texte_carte + " → " + NOMS_COUL[position(COULEURS, couleur)]
-  si montre != rien alors
+  si carte_sol != rien alors
+    si carte_dalle alors
+      local coul_dalle = 0
+      si non est_joker(c) alors coul_dalle = TABLE_COUL[position(COULEURS, couleur_de(c))]
+      etat carte_sol, coul_dalle
+    fin
+    etiquette carte_sol, texte_carte, TEXTE_COUL[position(COULEURS, couleur)]
     etiquette table[2], rien
-    etiquette montre, texte_carte, TEXTE_COUL[position(COULEURS, couleur)]
   sinon
     etiquette table[2], texte_carte, TEXTE_COUL[position(COULEURS, couleur)]
   fin
@@ -513,8 +505,9 @@ fonction revenir_au_lobby()
   pour chaque p dans inscrits
     etiquette p, rien
   fin
-  ranger_furnis()
-  montre = rien
+  si carte_sol != rien alors supprimer carte_sol
+  carte_sol = rien
+  carte_nom = ""
   etat table, 1
   etiquette table, rien
   phase = "lobby"
@@ -523,45 +516,15 @@ fonction revenir_au_lobby()
   hud_lobby()
 fin
 
-// !diag : pourquoi la carte ne se pose pas ? (tout est écrit dans le chat, à recopier)
+// !diag : quelles cartes ont leur furni ?
 fonction diagnostic(j)
-  dire j, "🔧 Centre de la table : {CENTRE}. Ta case : {j.case}."
-  local sur_centre = ""
-  pour chaque f dans furnis_en(CENTRE.x, CENTRE.y)
-    sur_centre = sur_centre + " " + f.type
+  local manquants = ""
+  pour chaque n dans tous_les_noms()
+    si n pas dans disponibles et n pas dans a_essayer alors manquants = manquants + " " + n
   fin
-  si sur_centre = "" alors sur_centre = " rien"
-  dire j, "🔧 Furnis sur le centre :{sur_centre}"
-  local trouves = ""
-  local un = rien
-  pour chaque fc dans FURNIS_CARTES
-    local l = furnis(fc[1])
-    trouves = trouves + " {fc[2]}:{longueur(l)}"
-    si un = rien et longueur(l) > 0 alors un = l[1]
-  fin
-  dire j, "🔧 Furnis UNO trouvés dans la room :{trouves}"
-  si un = rien alors
-    dire j, "🔧 Aucun furni UNO de la liste FURNIS_CARTES n'est dans la room : vérifie leurs noms (Copier pour l'IA)."
-    retour rien
-  fin
-  local avant = un.case
-  dire j, "🔧 Essai 1 : déplacer {un.type} de {avant} vers le centre…"
-  deplacer un, CENTRE
-  si un.case = CENTRE alors
-    dire j, "🔧 ✔ déplacé. (Je le remets à sa place.)"
-    deplacer un, avant
-  sinon
-    dire j, "🔧 ✖ refusé : il est resté en {un.case} (la raison exacte est dans la console :script)."
-  fin
-  dire j, "🔧 Essai 2 : poser une copie de {un.type} au centre…"
-  local copie = poser(un.type, CENTRE)
-  si copie = rien alors
-    dire j, "🔧 ✖ refusé (raison dans la console :script)."
-  sinon
-    dire j, "🔧 ✔ posé en {copie.case}. (Je l'enlève.)"
-    attendre 2
-    supprimer copie
-  fin
+  dire j, "🔧 Cartes avec leur furni : {longueur(disponibles)} sur {longueur(tous_les_noms())} (encore {longueur(a_essayer)} à essayer)."
+  si manquants != "" alors dire j, "🔧 Sans furni (montrées par une dalle de couleur) :{manquants}"
+  dire j, "🔧 Centre de la table : {CENTRE} (doit rester libre)."
 fin
 
 // ============================== fenêtres et chat ==============================
@@ -585,7 +548,21 @@ fin
 
 au demarrage
   preparer_table()
+  a_essayer = tous_les_noms()
   hud_lobby()
+fin
+
+// essai d'un nom de furni de carte toutes les 0,5 s (si le nom n'existe pas, ce tour s'arrête sur une erreur
+// « furni inconnu » : c'est normal, le suivant continue)
+toutes les 0.5 secondes
+  si longueur(a_essayer) = 0 ou phase != "lobby" alors stop
+  local nom = defiler(a_essayer)
+  si longueur(a_essayer) = 0 alors log "cartes UNO : essai terminé, tape !diag pour le résultat"
+  local f = poser(nom, CENTRE, ROT_CARTE)
+  si f != rien alors
+    ajouter(disponibles, nom)
+    supprimer f
+  fin
 fin
 
 quand entre
@@ -737,9 +714,9 @@ test "une partie simulée sans les fenêtres"
   verifier gagnant > 0, "quelqu'un finit par gagner ({coups} coups)"
 fin
 
-test "chaque carte trouve un furni pour la montrer"
-  pour chaque c dans ["R5", "J7", "V2", "B9", "NW", "N+4", "B+2", "VI", "RS"]
-    verifier furni_pour(c) != rien, "{c} a un furni"
-  fin
-  verifier furni_pour("R9") = "mel_uno_red9" et furni_pour("B+2") = "mel_uno_redplustwo", "le furni exact, sinon la même valeur"
+test "le nom du furni de chaque carte"
+  verifier nom_furni("R9") = "mel_uno_red9" et nom_furni("BS") = "mel_uno_bluestop", "chiffre et passe"
+  verifier nom_furni("JI") = "mel_uno_yellowreverse" et nom_furni("V+2") = "mel_uno_greenplustwo", "inversion et +2"
+  verifier nom_furni("NW") = "mel_uno_colorwheel" et nom_furni("N+4") = "mel_uno_plusfour", "jokers"
+  verifier longueur(tous_les_noms()) = 54, "54 furnis différents"
 fin
