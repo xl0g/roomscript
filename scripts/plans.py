@@ -88,6 +88,12 @@ def jeu_2048():
     return g
 
 
+def cinema():
+    g = base(38, 16)
+    rect(g, 12, 2, 35, 13)
+    return g
+
+
 def panneau():
     g = base(43, 16)
     rect(g, 12, 4, 41, 10)
@@ -95,7 +101,7 @@ def panneau():
 
 
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
-         "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau}
+         "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
