@@ -24,8 +24,8 @@ H = 11                          // hauteur
 HALL = zone(2, 3, 8, 11)        // où vont les éliminés et les spectateurs
 PLACE_JOUER = case(5, 5)
 CAISSE = "army_c15_crate"       // le furni des caisses (bloquant) : change-le si ton hôtel ne l'a pas
-FURNI_BOMBE = "irinc_shadow_bb1_bomb"   // les furnis bombe posés dans la room servent à montrer les bombes
-                                        // (pose-en plusieurs pour en montrer plusieurs à la fois)
+FURNI_BOMBE = "irinc_shadow_bb1_bomb"   // le furni qui montre une bombe : le script le pose lui-même (s'il en a le
+                                        // droit), sinon il déplace ceux qui sont déjà dans la room, sinon un 💣
 TAUX_CAISSES = 0.6              // proportion de cases libres couvertes de caisses
 TAUX_BONUS = 0.35               // chance qu'une caisse cache un bonus
 MECHE = 3                       // secondes avant l'explosion
@@ -63,6 +63,9 @@ flammes = []                    // [case, heure de fin, coeur ?]
 bonus = []                      // [case, genre 1-3]
 t_jouer = rien
 prochain_bots = 0
+furnis_bombe = 0                // combien de furnis bombe le script a le droit de poser en même temps (mesuré au lancement)
+bombes_posees = []              // les furnis bombe posés par le script en ce moment
+essai = []                      // les furnis de l'essai du lancement
 
 // ============================== la grille (testée plus bas) ==============================
 fonction idx(gx, gy)
@@ -319,6 +322,17 @@ fonction montrer_bombe(i, tout_de_suite)
   retour rien
 fin
 
+// le furni d'une bombe qui a explosé : supprimé s'il a été posé par le script, sinon remis à sa place
+fonction enlever_furni_bombe(f)
+  si f = rien alors retour rien
+  si f dans bombes_posees alors
+    retirer(bombes_posees, f)
+    supprimer f
+  sinon
+    ranger_bombe(f)
+  fin
+fin
+
 fonction ranger_bombe(f)
   pour chaque r dans reserve_bombes
     si r[1] = f alors
@@ -340,7 +354,16 @@ fonction poser_bombe(c)
   si posees >= c.max_bombes alors retour faux
   local b = [i, maintenant() + MECHE, c, c.portee, rien]
   ajouter(bombes, b)
-  b[5] = montrer_bombe(i, vrai)
+  si longueur(bombes_posees) < furnis_bombe alors
+    // le script pose son propre furni bombe sur la case (un furni temporaire, comme les caisses)
+    local f = poser(FURNI_BOMBE, case_room(i))
+    si f != rien alors
+      ajouter(bombes_posees, f)
+      b[5] = f
+      si sol[i] != rien alors etiquette sol[i], rien
+    fin
+  fin
+  si b[5] = rien alors b[5] = montrer_bombe(i, vrai)
   retour vrai
 fin
 
@@ -349,15 +372,19 @@ fonction exploser(b)
   si b pas dans bombes alors retour rien
   retirer(bombes, b)
   si sol[b[1]] != rien alors etiquette sol[b[1]], rien
-  si b[5] != rien alors ranger_bombe(b[5])
+  enlever_furni_bombe(b[5])
   local s = souffle(b[1], b[4])
   local fin_t = maintenant() + DUREE_FLAMMES
   pour chaque j dans s[1]
     ajouter(flammes, [j, fin_t, j = b[1]])
-    // un bonus dans les flammes est détruit
+    // un bonus dans les flammes est détruit (et son icône avec)
     local garde = []
     pour chaque bo dans bonus
-      si bo[1] != j alors ajouter(garde, bo)
+      si bo[1] != j alors
+        ajouter(garde, bo)
+      sinon si sol[j] != rien alors
+        etiquette sol[j], rien
+      fin
     fin
     bonus = garde
   fin
@@ -634,12 +661,17 @@ fonction nettoyer()
     supprimer z
   fin
   pour chaque b dans bombes
-    si b[5] != rien alors ranger_bombe(b[5])
+    enlever_furni_bombe(b[5])
   fin
+  pour chaque f dans bombes_posees
+    supprimer f
+  fin
+  bombes_posees = []
   pour i de 1 a L * H
     si caisses[i] != rien alors supprimer caisses[i]
     si sol[i] != rien alors etiquette sol[i], rien
   fin
+  bonus = []
   preparer_grille()
   combattants = []
   inscrits = []
@@ -655,6 +687,30 @@ au demarrage
   construire()
   dessiner()
   hud_lobby()
+fin
+
+// au lancement : combien de furnis bombe le script peut-il poser à la fois sur les dalles de l'arène ?
+// (si l'hôtel refuse, la vérification s'arrête sur une erreur dans la console : c'est normal, le jeu utilisera
+// alors les furnis bombe déjà posés dans la room, ou un 💣 au-dessus de la case)
+au demarrage
+  attendre 1
+  log "essai du furni bombe « {FURNI_BOMBE} » : une erreur juste après veut seulement dire qu'il ne peut pas être posé"
+  pour k de 0 a 5
+    local f = poser(FURNI_BOMBE, case_room(idx(2 * k, 0)))
+    si f = rien alors sortir
+    ajouter(essai, f)
+    furnis_bombe = k + 1
+  fin
+  log "furni bombe : {furnis_bombe} à la fois"
+fin
+
+// et on range ce qu'a posé l'essai (même s'il s'est arrêté sur une erreur)
+au demarrage
+  attendre 3
+  pour chaque f dans essai
+    supprimer f
+  fin
+  essai = []
 fin
 
 quand entre
@@ -762,4 +818,16 @@ test "la vie des combattants"
   moi.invuln = 0
   blesser(moi)
   verifier moi.en_vie = faux, "plus de cœurs : éliminé"
+fin
+
+test "un bonus détruit par une explosion perd son icône"
+  preparer_grille()
+  sol = []
+  repeter L * H fois
+    ajouter(sol, rien)
+  fin
+  bonus = [[idx(2, 0), 1]]
+  bombes = [[idx(0, 0), 0, rien, 2, rien]]
+  exploser(bombes[1])
+  verifier longueur(bonus) = 0, "le bonus dans les flammes a disparu"
 fin
