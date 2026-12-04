@@ -113,9 +113,21 @@ def labyrinthe_3d():
     return g
 
 
+def bombes():
+    # arène 13 x 11 en (12, 2) : les piliers (cases impaires) sont des trous ; hall x 2-8 y 3-11, porte (1, 7)
+    g = [["x"] * 26 for _ in range(14)]
+    for gy in range(11):
+        for gx in range(13):
+            if not (gx % 2 == 1 and gy % 2 == 1):
+                g[2 + gy][12 + gx] = "0"
+    rect(g, 2, 3, 8, 11)
+    g[7][1] = "0"
+    return g
+
+
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
          "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema,
-         "labyrinthe_3d": labyrinthe_3d}
+         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
