@@ -306,6 +306,16 @@ fonction montrer_bombe(i, tout_de_suite)
       si case_de(c) = i alors retour rien
     fin
   fin
+  // 1. le script pose son propre furni bombe (s'il en a le droit et qu'il en reste)
+  si longueur(bombes_posees) < furnis_bombe alors
+    local f = poser(FURNI_BOMBE, case_room(i))
+    si f != rien alors
+      ajouter(bombes_posees, f)
+      si sol[i] != rien alors etiquette sol[i], rien
+      retour f
+    fin
+  fin
+  // 2. sinon, un furni bombe déjà posé dans la room est déplacé dessus
   si longueur(reserve_bombes) = 0 alors preparer_reserve()
   pour chaque r dans reserve_bombes
     local pris = faux
@@ -352,18 +362,9 @@ fonction poser_bombe(c)
     si b[3] = c alors posees += 1
   fin
   si posees >= c.max_bombes alors retour faux
-  local b = [i, maintenant() + MECHE, c, c.portee, rien]
-  ajouter(bombes, b)
-  si longueur(bombes_posees) < furnis_bombe alors
-    // le script pose son propre furni bombe sur la case (un furni temporaire, comme les caisses)
-    local f = poser(FURNI_BOMBE, case_room(i))
-    si f != rien alors
-      ajouter(bombes_posees, f)
-      b[5] = f
-      si sol[i] != rien alors etiquette sol[i], rien
-    fin
-  fin
-  si b[5] = rien alors b[5] = montrer_bombe(i, vrai)
+  // le furni bombe arrivera dès que le poseur aura quitté la case (l'hôtel refuse un furni sous un avatar) :
+  // en attendant, le compte à rebours 💣 s'affiche au-dessus de la case (voir dessiner)
+  ajouter(bombes, [i, maintenant() + MECHE, c, c.portee, rien])
   retour vrai
 fin
 
@@ -696,7 +697,7 @@ au demarrage
   attendre 1
   log "essai du furni bombe « {FURNI_BOMBE} » : une erreur juste après veut seulement dire qu'il ne peut pas être posé"
   pour k de 0 a 5
-    local f = poser(FURNI_BOMBE, case_room(idx(2 * k, 0)))
+    local f = poser(FURNI_BOMBE, case_room(idx(2 * k + 1, 2)))
     si f = rien alors sortir
     ajouter(essai, f)
     furnis_bombe = k + 1
