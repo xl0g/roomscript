@@ -9,8 +9,9 @@
 //   !reset   → arrêter la partie (organisateurs)
 // En jeu : clique pour te déplacer (comme d'habitude), Espace pour poser une bombe.
 //
-// Bombe : explose au bout de 2,5 s, en croix. Les flammes s'arrêtent sur les piliers, cassent la première caisse
-// et font exploser les autres bombes. Bonus dans les caisses : 🔥 portée +1 · 💣 une bombe de plus · 🛡 bouclier.
+// Chaque combattant a 3 ❤ (barre de vie au-dessus de la tête) : une flamme en enlève un.
+// Bombe : explose au bout de 3 s, en croix. Les flammes s'arrêtent sur les piliers, cassent la première caisse
+// et font exploser les autres bombes. Bonus dans les caisses : 🔥 portée +1 · 💣 une bombe de plus · ❤ une vie.
 // Les bots calculent où les bombes vont exploser, fuient vers une case sûre et ne posent une bombe que s'ils
 // peuvent s'en échapper.
 
@@ -27,7 +28,10 @@ FURNI_BOMBE = "irinc_shadow_bb1_bomb"   // les furnis bombe posés dans la room 
                                         // (pose-en plusieurs pour en montrer plusieurs à la fois)
 TAUX_CAISSES = 0.6              // proportion de cases libres couvertes de caisses
 TAUX_BONUS = 0.35               // chance qu'une caisse cache un bonus
-MECHE = 2.5                     // secondes avant l'explosion
+MECHE = 3                       // secondes avant l'explosion
+PV_MAX = 3                      // les cœurs de chaque combattant (une flamme en enlève un)
+PV_PLAFOND = 5                  // les bonus ❤ montent jusque-là
+INVULNERABLE = 1.2              // secondes d'invulnérabilité après une blessure
 DUREE_FLAMMES = 0.6
 NB_COMBATTANTS = 4              // les places libres sont complétées par des bots
 TOUR_BOTS = 0.45
@@ -42,9 +46,9 @@ C_SOL = 1
 C_BOMBE = 0
 C_FLAMME = 14
 C_COEUR_FLAMME = 13
-C_BONUS = [8, 10, 4]            // portée, bombe, bouclier
-ICONES_BONUS = ["🔥", "💣", "🛡"]
-NOMS_BONUS = ["portée +1", "une bombe de plus", "bouclier"]
+C_BONUS = [8, 10, 4]            // portée, bombe, vie
+ICONES_BONUS = ["🔥", "💣", "❤"]
+NOMS_BONUS = ["portée +1", "une bombe de plus", "une vie de plus"]
 
 // ---------- État ----------
 phase = "lobby"
@@ -273,7 +277,7 @@ fonction dessiner()
   fin
   local t = maintenant()
   pour chaque b dans bombes
-    si b[5] = rien alors b[5] = montrer_bombe(b[1])
+    si b[5] = rien alors b[5] = montrer_bombe(b[1], faux)
     local texte_meche = "💣{max(0, plancher(b[2] - t) + 1)}"
     si b[5] != rien alors
       etiquette b[5], texte_meche, "#ffb36b"
@@ -291,11 +295,15 @@ fonction preparer_reserve()
   fin
 fin
 
-// pose un furni bombe libre sur la case i, une fois qu'aucun combattant n'est dessus ; renvoie le furni ou rien
-fonction montrer_bombe(i)
-  pour chaque c dans vivants()
-    si case_de(c) = i alors retour rien
+// pose un furni bombe libre sur la case i ; « tout_de_suite » : même si le poseur est encore dessus (sinon on
+// attend que la case soit libre, pour ne pas réessayer à chaque instant) ; renvoie le furni ou rien
+fonction montrer_bombe(i, tout_de_suite)
+  si non tout_de_suite alors
+    pour chaque c dans vivants()
+      si case_de(c) = i alors retour rien
+    fin
   fin
+  si longueur(reserve_bombes) = 0 alors preparer_reserve()
   pour chaque r dans reserve_bombes
     local pris = faux
     pour chaque b dans bombes
@@ -303,6 +311,7 @@ fonction montrer_bombe(i)
     fin
     si non pris alors
       deplacer r[1], case_room(i)
+      si r[1].case != case_room(i) alors retour rien      // refusé (un avatar sur la case) : on réessaiera
       si sol[i] != rien alors etiquette sol[i], rien
       retour r[1]
     fin
@@ -329,7 +338,9 @@ fonction poser_bombe(c)
     si b[3] = c alors posees += 1
   fin
   si posees >= c.max_bombes alors retour faux
-  ajouter(bombes, [i, maintenant() + MECHE, c, c.portee, rien])
+  local b = [i, maintenant() + MECHE, c, c.portee, rien]
+  ajouter(bombes, b)
+  b[5] = montrer_bombe(i, vrai)
   retour vrai
 fin
 
@@ -375,7 +386,10 @@ fonction ramasser(c)
     si b[1] = i alors
       si b[2] = 1 alors c.portee += 1
       si b[2] = 2 alors c.max_bombes += 1
-      si b[2] = 3 alors c.bouclier = vrai
+      si b[2] = 3 alors
+        c.pv_jeu = min(PV_PLAFOND, c.pv_jeu + 1)
+        barre c, c.pv_jeu, PV_MAX, "{c.nom}"
+      fin
       si sol[i] != rien alors etiquette sol[i], rien
       si c.est_bot != vrai alors dire c, "{ICONES_BONUS[b[2]]} {NOMS_BONUS[b[2]]} !"
     sinon
@@ -394,13 +408,21 @@ fonction dans_flammes(c)
   retour faux
 fin
 
-fonction eliminer(c)
-  si c.bouclier = vrai alors
-    c.bouclier = faux
-    etiquette c, "{c.nom}", "#ffffff"
-    si c.est_bot != vrai alors dire c, "🛡 Ton bouclier t'a sauvé !"
-    retour rien
+// une flamme touche c : un cœur de moins (une seule fois par explosion grâce à l'invulnérabilité)
+fonction blesser(c)
+  si maintenant() < c.invuln alors retour rien
+  c.pv_jeu -= 1
+  c.invuln = maintenant() + INVULNERABLE
+  si c.pv_jeu <= 0 alors
+    eliminer(c)
+  sinon
+    barre c, c.pv_jeu, PV_MAX, "{c.nom}"
+    si c.est_bot != vrai alors dire c, "💥 Aïe ! Il te reste {c.pv_jeu} ❤"
   fin
+fin
+
+fonction eliminer(c)
+  barre c, rien
   c.en_vie = faux
   annoncer "💥 {c.nom} est éliminé !"
   etiquette c, rien
@@ -489,9 +511,10 @@ fonction preparer_combattant(c, est_bot)
   c.en_vie = vrai
   c.portee = 2
   c.max_bombes = 1
-  c.bouclier = faux
+  c.pv_jeu = PV_MAX
+  c.invuln = 0
   c.est_bot = est_bot
-  etiquette c, "{c.nom}", "#ffffff"
+  barre c, PV_MAX, PV_MAX, "{c.nom}"
 fin
 
 fonction lancer(j)
@@ -506,6 +529,7 @@ fonction lancer(j)
     retour rien
   fin
   phase = "jeu"
+  preparer_reserve()
   poser_caisses()
   combattants = []
   local depart = coins()
@@ -548,7 +572,7 @@ fonction boucle()
         c.en_vie = faux
         annoncer "{c.nom} a quitté l'arène."
       sinon
-        si dans_flammes(c) alors eliminer(c)
+        si dans_flammes(c) alors blesser(c)
         si c.en_vie = vrai alors ramasser(c)
       fin
     fin
@@ -574,9 +598,7 @@ fonction afficher_hud()
   pour chaque c dans combattants
     si t != "" alors t = t + "   "
     si c.en_vie = vrai alors
-      local s = ""
-      si c.bouclier = vrai alors s = " 🛡"
-      t = t + "{c.nom} (🔥{c.portee} 💣{c.max_bombes}{s})"
+      t = t + "{c.nom} ❤{c.pv_jeu} 🔥{c.portee} 💣{c.max_bombes}"
     sinon
       t = t + "💀 {c.nom}"
     fin
@@ -604,6 +626,7 @@ fonction nettoyer()
     si c.est_bot = vrai et c.en_vie = vrai alors supprimer c
     si c.est_bot != vrai alors
       etiquette c, rien
+      barre c, rien
       si c.present et case_de(c) != 0 alors tp c, HALL
     fin
   fin
@@ -725,4 +748,18 @@ test "aller vers une caisse"
   local r = chemin(idx(0, 0), "caisse", [])
   verifier r != rien et r[2] = idx(3, 0), "le bot va se placer à côté de la caisse"
   verifier r[1] = idx(1, 0), "en commençant par la case d'à côté"
+fin
+
+test "la vie des combattants"
+  preparer_combattant(moi, faux)
+  verifier moi.pv_jeu = PV_MAX, "on commence avec {PV_MAX} cœurs"
+  blesser(moi)
+  blesser(moi)
+  verifier moi.pv_jeu = PV_MAX - 1, "une même explosion ne blesse qu'une fois"
+  moi.invuln = 0
+  blesser(moi)
+  verifier moi.pv_jeu = PV_MAX - 2, "une deuxième explosion, plus tard, enlève un autre cœur"
+  moi.invuln = 0
+  blesser(moi)
+  verifier moi.en_vie = faux, "plus de cœurs : éliminé"
 fin
