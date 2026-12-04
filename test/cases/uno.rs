@@ -18,18 +18,21 @@
 // ---------- Réglages ----------
 ADMINS = ["DarkZone"]          // qui peut faire !start et !reset ; [] = tout le monde
 MIN_JOUEURS = 2
-MAX_JOUEURS = 10
+MAX_JOUEURS = 6
 CARTES_DEPART = 7
 TEMPS_TOUR = 30                // secondes pour jouer, sinon on pioche automatiquement
 TEMPS_UNO = 4                  // secondes pour dire « uno »
-CENTRE = case(11, 13)          // la défausse, au centre de la table
-PIOCHE_CASE = case(13, 13)     // la pioche, à côté
-RAYON_SIEGES = 4               // les joueurs sont placés en cercle autour de la table
+CENTRE = case(11, 13)          // la défausse, au centre de la table (la case doit être libre)
+PIOCHE_CASE = case(13, 13)     // la pioche, à côté (seulement s'il y a un furni « dos de carte »)
+// les places des joueurs : des cases libres autour de la table (dans l'ordre où on les remplit)
+SIEGES = [case(9, 14), case(13, 14), case(12, 15), case(9, 15), case(13, 15), case(13, 13)]
 
 // les furnis UNO de la room : la carte qu'ils représentent
-FURNIS_CARTES = [["mel_uno_yellowstop", "JS"], ["mel_uno_redreverse", "RI"], ["mel_uno_greenplustwo", "V+2"],
-                 ["mel_uno_plusfour", "N+4"], ["mel_uno_colorwheel", "NW"], ["mel_uno_yellow7", "J7"],
-                 ["mel_uno_green2", "V2"], ["mel_uno_blue9", "B9"], ["mel_uno_blue4", "B4"], ["mel_uno_red8", "R8"]]
+// (les noms exacts sont dans « Copier pour l'IA » → Types de furnis présents)
+FURNIS_CARTES = [["mel_uno_red9", "R9"], ["mel_uno_red2", "R2"], ["mel_uno_redplustwo", "R+2"],
+                 ["mel_uno_yellow3", "J3"], ["mel_uno_yellowreverse", "JI"], ["mel_uno_yellowplustwo", "J+2"],
+                 ["mel_uno_green6", "V6"], ["mel_uno_bluestop", "BS"],
+                 ["mel_uno_colorwheel", "NW"], ["mel_uno_plusfour", "N+4"]]
 FURNI_DOS = "mel_uno_cardplain"
 
 // Une carte = un texte : la couleur (R rouge, J jaune, V vert, B bleu, N noir = joker) suivie de la valeur
@@ -172,8 +175,11 @@ fonction furni_pour(c)
   pour chaque f dans FURNIS_CARTES
     si f[2] = c alors retour f[1]
   fin
-  // pas le furni exact : un furni de la même couleur
+  // pas le furni exact : un furni de la même valeur (un +2 d'une autre couleur…), sinon de la même couleur
   local coul = couleur_de(c)
+  pour chaque f dans FURNIS_CARTES
+    si coul != "N" et valeur_de(f[2]) = valeur_de(c) et longueur(valeur_de(c)) > 1 alors retour f[1]
+  fin
   pour chaque f dans FURNIS_CARTES
     si couleur_de(f[2]) = coul et (coul != "N" ou valeur_de(f[2]) = valeur_de(c)) alors retour f[1]
   fin
@@ -258,15 +264,6 @@ fonction etiquettes_joueurs()
   fin
 fin
 
-fonction sieges(n)
-  local out = []
-  pour k de 1 a n
-    local a = 2 * pi() * (k - 1) / n
-    ajouter(out, case(arrondi(CENTRE.x + RAYON_SIEGES * cos(a)), arrondi(CENTRE.y + RAYON_SIEGES * sin(a))))
-  fin
-  retour out
-fin
-
 // ============================== le lobby ==============================
 fonction est_admin(j)
   si longueur(ADMINS) = 0 alors retour vrai
@@ -320,7 +317,7 @@ fonction lancer(j)
   actions = []
   pioche = melanger(nouveau_paquet())
   defausse = []
-  local places = sieges(longueur(ordre))
+  local places = SIEGES
   pour i de 1 a longueur(ordre)
     local p = ordre[i]
     p.main = []
@@ -738,4 +735,11 @@ test "une partie simulée sans les fenêtres"
     si coups % 100 = 0 alors attendre 0
   fin
   verifier gagnant > 0, "quelqu'un finit par gagner ({coups} coups)"
+fin
+
+test "chaque carte trouve un furni pour la montrer"
+  pour chaque c dans ["R5", "J7", "V2", "B9", "NW", "N+4", "B+2", "VI", "RS"]
+    verifier furni_pour(c) != rien, "{c} a un furni"
+  fin
+  verifier furni_pour("R9") = "mel_uno_red9" et furni_pour("B+2") = "mel_uno_redplustwo", "le furni exact, sinon la même valeur"
 fin
