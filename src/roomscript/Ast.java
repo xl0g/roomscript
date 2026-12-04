@@ -33,7 +33,7 @@ final class Ast {
     record If(int line, List<Expr> conds, List<List<Stmt>> bodies, List<Stmt> otherwise) implements Stmt {}
     record While(int line, Expr cond, List<Stmt> body) implements Stmt {}
     record ForEach(int line, String var, Expr iter, List<Stmt> body) implements Stmt {}
-    record ForRange(int line, String var, Expr from, Expr to, List<Stmt> body) implements Stmt {}
+    record ForRange(int line, String var, Expr from, Expr to, Expr step, List<Stmt> body) implements Stmt {}
     record Repeat(int line, Expr count, List<Stmt> body) implements Stmt {}
     record Wait(int line, Expr amount, double factor) implements Stmt {}
     record Stop(int line) implements Stmt {}

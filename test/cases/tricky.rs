@@ -8,7 +8,7 @@ quand entre
   pour chaque j dans joueurs
     si j pas dans noms alors ajouter(noms, j.nom)
   fin
-  pour i de 3 à 1
+  pour i de 3 à 1 pas -1
     log i
   fin
   repeter 2 fois

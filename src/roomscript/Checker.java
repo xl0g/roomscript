@@ -122,6 +122,7 @@ final class Checker {
             case ForRange f -> {
                 expr(f.from(), ctx);
                 expr(f.to(), ctx);
+                if (f.step() != null) expr(f.step(), ctx);
                 for (Stmt x : f.body()) stmt(x, ctx);
             }
             case Repeat r -> {

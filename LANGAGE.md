@@ -43,7 +43,7 @@ compte des majuscules** : `PV_MAX` et `pv_max` sont deux variables différentes.
 
 ## Logique et valeurs
 `si … alors … sinon si … sinon … fin` · `si cond alors instruction` (une ligne) · `tant que … fin` ·
-`repeter N fois … fin` · `pour i de 1 a 10 … fin` · `pour chaque j dans liste … fin` · `attendre 2` (s, ms, minutes) ·
+`repeter N fois … fin` · `pour i de 1 a 10 … fin` (ne tourne pas si le début dépasse la fin ; `pour i de 10 a 1 pas -1` pour descendre) · `pour chaque j dans liste … fin` · `attendre 2` (s, ms, minutes) ·
 `stop` · `sortir` · `retour`.
 `x = 1` (globale) · `local x = 1` · `moi.score += 1` (variable par joueur) · `"Salut {moi.nom}"` ·
 `et ou non` · `= != < > <= >=` · `dans` / `pas dans` · `+ - * / %` · listes `[1, 2]`, `l[1]` = premier, `l[-1]` = dernier.

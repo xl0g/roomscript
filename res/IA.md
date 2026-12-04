@@ -37,7 +37,7 @@ une liste de tout ça, ou une variable (réévaluée à chaque fois : `quand mar
 
 ### Instructions
 `si … alors … sinon si … alors … sinon … fin` · `si cond alors une_instruction` (sur une ligne, sans `fin`, sans sinon) ·
-`tant que cond … fin` · `repeter n fois … fin` · `pour i de 1 a 10 … fin` · `pour chaque x dans liste … fin` ·
+`tant que cond … fin` · `repeter n fois … fin` · `pour i de 1 a 10 … fin` (ne tourne pas si le début dépasse la fin ; `pour i de 10 a 1 pas -1` pour descendre) · `pour chaque x dans liste … fin` ·
 `attendre 0.5` (aussi `500 ms`, `2 secondes`, `1 minute`) · `stop` (quitte le bloc entier, même depuis une fonction) ·
 `sortir` (quitte la boucle) · `retour valeur`.
 

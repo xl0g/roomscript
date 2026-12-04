@@ -26,6 +26,7 @@ assez). Si une couleur s'affiche mal sur ton hôtel, change les nombres de coule
 | 🏓 Pong 1 contre 1 | [`pong.rs`](pong.rs) | [`pong.txt`](../maps/pong.txt) | dalles « Joueur 1 » / « Joueur 2 » (ou « Contre l'ordi »), flèches ↑ ↓ ; premier à 5 ; `!reset` | 2 (ou 1 contre l'ordi) |
 | 🃏 UNO | [`uno.rs`](uno.rs) | aucune (n'importe quelle room ; les furnis `mel_uno_*` servent de cartes sur la table) | `!uno` pour s'inscrire, `!start` ; cartes jouées dans une fenêtre privée, `!main`, dire `uno` | 2-10 |
 | 🧭 Labyrinthe 3D | [`labyrinthe_3d.rs`](labyrinthe_3d.rs) | [`labyrinthe_3d.txt`](../maps/labyrinthe_3d.txt) | vraie vue 3D à la première personne (raycaster) sur un écran tourné de 560 dalles + mini-carte ; dalle « ▶ 3D », ↑ ↓ avancer, ← → tourner | 1 |
+| 🕯 Ombres 3D | [`ombres_3d.rs`](ombres_3d.rs) | [`labyrinthe_3d.txt`](../maps/labyrinthe_3d.txt) | jeu de tir 3D : Ombres qui te poursuivent, Espace pour tirer, soin, munitions, clé et porte, 2 niveaux ; dalle « ▶ Ombres » | 1 |
 | 💡 Panneau défilant | [`panneau.rs`](panneau.rs) | [`panneau.txt`](../maps/panneau.txt) | messages en lettres pixel ; `!texte ton message`, `!vitesse 1-3` | — |
 
 Les jeux avec des commandes d'organisateur (`!start`, `!reset`…) ont une liste `ADMINS = ["…"]` en haut du script :

@@ -99,13 +99,17 @@ fonction majorite(votes)
   si longueur(cibles) = 0 alors retour rien
   local meilleur = 1
   local egalite = faux
-  pour i de 2 a longueur(cibles)
-    si voix[i] > voix[meilleur] alors
-      meilleur = i
-      egalite = faux
-    sinon si voix[i] = voix[meilleur] alors
-      egalite = vrai
+  local i = 1
+  pour chaque n dans voix
+    si i > 1 alors
+      si n > voix[meilleur] alors
+        meilleur = i
+        egalite = faux
+      sinon si n = voix[meilleur] alors
+        egalite = vrai
+      fin
     fin
+    i += 1
   fin
   si egalite alors retour rien
   retour cibles[meilleur]
@@ -125,9 +129,11 @@ fonction decompte(votes)
     fin
   fin
   local t = ""
-  pour i de 1 a longueur(cibles)
+  local i = 1
+  pour chaque c dans cibles
     si t != "" alors t = t + ", "
-    t = t + "{texte(cibles[i])} : {voix[i]} voix"
+    t = t + "{texte(c)} : {voix[i]} voix"
+    i += 1
   fin
   si t = "" alors retour "aucun vote"
   retour t
@@ -660,6 +666,8 @@ test "la majorité des votes"
   verifier majorite([["a", "x"], ["b", "x"], ["c", "y"]]) = "x", "2 voix contre 1"
   verifier majorite([["a", "x"], ["b", "y"]]) = rien, "égalité : personne"
   verifier majorite([]) = rien, "aucun vote : personne"
+  verifier majorite([["a", "x"], ["b", "x"], ["c", "x"]]) = "x", "tout le monde vote pareil : éliminé"
+  verifier decompte([]) = "aucun vote", "décompte vide"
   verifier majorite([["a", "y"], ["b", "x"], ["c", "x"], ["d", "y"], ["e", "x"]]) = "x", "3 voix contre 2"
   verifier decompte([["a", "x"], ["b", "x"], ["c", "y"]]) = "x : 2 voix, y : 1 voix", "le décompte"
 fin

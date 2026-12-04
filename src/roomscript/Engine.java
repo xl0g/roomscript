@@ -445,8 +445,10 @@ final class Engine {
                 }
             }
             case ForRange f -> {
+                // comme dans les autres langages : « pour i de 1 a 0 » ne tourne pas ; pour descendre, « pas -1 »
                 double from = num(eval(f.from(), c), f.line()), to = num(eval(f.to(), c), f.line());
-                double stepv = to >= from ? 1 : -1;
+                double stepv = f.step() == null ? 1 : num(eval(f.step(), c), f.line());
+                if (stepv == 0) throw new ScriptError(f.line(), "« pas 0 » : la boucle ne finirait jamais");
                 try {
                     for (double v = from; stepv > 0 ? v <= to : v >= to; v += stepv) {
                         step(c, f.line());

@@ -273,10 +273,11 @@ final class Parser {
                     Expr from = expr();
                     expect("a");
                     Expr to = expr();
+                    Expr step = accept("pas") ? expr() : null;
                     accept("faire");
                     List<Stmt> body = block(line, "le « pour »");
                     fin();
-                    return new ForRange(line, var, from, to, body);
+                    return new ForRange(line, var, from, to, step, body);
                 }
                 case "repeter" -> {
                     next();
