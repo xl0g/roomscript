@@ -31,7 +31,11 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
   portraits d'avatars cliquables, boutons, jauges, comptes à rebours ; voile sur l'écran (la nuit), flash, secousse,
   grands titres, sons et musique. Les joueurs n'écrivent **ni HTML ni JavaScript** : le script décrit, le client dessine
   avec ses propres composants.
-- **Une logique complète** : variables (globales, locales, par joueur, par bot), listes, boucles, fonctions,
+- **Des sprites** : des images (ou emoji) que le client dessine sur les cases et fait glisser, jusqu'à 500 par room,
+  cliquables, visibles par tout le monde ou par certains joueurs seulement. Pour les unités, les pions, les décors.
+- **Le clic sur le sol** (`quand clique case`), avec ou sans déplacement de l'avatar.
+- **La sauvegarde** : progression des joueurs, records, classements, gardés en base d'une fois sur l'autre.
+- **Une logique complète** (avec des dictionnaires) : variables (globales, locales, par joueur, par bot), listes, boucles, fonctions,
   `attendre`.
 - **Construction par script** : `remplir(zone, "bb_patch1")` pose toute une grille de furnis temporaires, sans
   rien créer dans l'économie.
@@ -109,6 +113,20 @@ Le navigateur des joueurs ne contacte **jamais** le site d'origine d'une image o
 
 Tout ce qu'affiche un panneau est du texte (jamais du HTML) ; les couleurs sont vérifiées (`#rrggbb` ou un nom) ; les
 images ne viennent que du serveur.
+
+### Sprites, clics et sauvegarde
+
+- **Sprites** : 500 par room. Le serveur n'envoie à chaque joueur que les sprites qu'il a le droit de voir (`s.pour`) :
+  un sprite caché n'arrive jamais dans le navigateur des autres. Leurs images suivent les règles des images ci-dessus.
+  Un clic sur un sprite n'est accepté que s'il existe, s'il est cliquable et si ce joueur le voit.
+- **Clic sur le sol** : lu sur le serveur dans la demande de marche du client (coordonnées vérifiées, un clic par 80 ms
+  par joueur au plus). `marcher_au_clic faux` empêche la marche au clic dans la room du script, comme `geler` ; le
+  joueur peut toujours quitter la room par le navigateur, et tout redevient normal quand le script s'arrête.
+- **Sauvegarde** (`roomscript_data`) : les données appartiennent à **une room** ; un script ne lit et n'écrit que celles
+  de sa room. 100 clés par joueur, 300 pour la room, 16 000 caractères par valeur, 20 000 données par room au plus.
+  Seulement des nombres, textes, vrai/faux, listes et dictionnaires (pas de code). Écritures groupées toutes les 2 s.
+  Les tests (bouton Tester) n'écrivent jamais en base. Le propriétaire voit et efface les données de sa room avec
+  `:script donnees` et `:script donnees effacer`.
 
 ### Garde-fous techniques (pour tout le monde, staff compris)
 

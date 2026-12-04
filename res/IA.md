@@ -9,6 +9,10 @@ Chaque bloc d'événement tourne dans son propre fil : plusieurs blocs peuvent s
 - **Noms de variables : les majuscules comptent** (`PV_MAX` ≠ `pv_max`). Accents ignorés.
 - Textes : `"…"` avec valeurs intégrées `"Salut {moi.nom}, score {score * 2}"` (`\{` pour une accolade).
 - Nombres décimaux `1.5`. Listes `[1, 2, 3]`, **le premier élément est `l[1]`**, `l[-1]` le dernier ; listes imbriquées `g[y][x]`.
+- Dictionnaires `{pv: 10, nom: "Rex"}` : `d.pv`, `d["pv"]`, `d.pv -= 1`, `d.mana = 5` (ajoute), `d.mana = rien` (enlève),
+  `"pv" dans d`, `pour chaque cle dans d`, `cles(d)`, `valeurs(d)`, `copie(d)`, `d + {x: 1}` (nouveau dictionnaire). Clés
+  retrouvées sans majuscules ni accents. **Préfère-les aux listes « magiques »** (`m[3]` = les PV) : `{pv: 10, atk: 3}`.
+  `j["niveau"]` = `j.niveau` (pratique pour parcourir une liste de noms).
 - Opérateurs : `+ - * / %`, `= == != < > <= >=` (`=` compare dans une condition), `et ou non`, `x dans liste`, `pas dans`.
   `+` concatène textes et listes. `rien` = absence de valeur (vaut 0 en calcul, « » en texte). `vrai` / `faux`.
 
@@ -23,7 +27,8 @@ Chaque bloc d'événement tourne dans son propre fil : plusieurs blocs peuvent s
 | `quand entre` / `quand sort` | un joueur arrive / part | `moi` |
 | `quand marche sur CIBLE` | un joueur arrive sur la cible | `moi`, `furni` |
 | `quand quitte CIBLE` | il en sort | `moi`, `furni` |
-| `quand clique CIBLE` | clic simple sur un furni, un joueur ou un bot | `moi`, `cible` (+ `furni`) |
+| `quand clique CIBLE` | clic simple sur un furni, un joueur, un bot ou un sprite cliquable | `moi`, `cible` (+ `furni`) |
+| `quand clique case` | clic sur **n'importe quelle case du sol** (le joueur y marche, sauf `marcher_au_clic faux`) | `moi`, `cible` (la case) |
 | `quand dit "texte"` / `quand dit` | message dans le chat (exact, sans majuscules) | `moi`, `message` |
 | `quand touche "gauche"` / `quand touche` | flèches ← → ↑ ↓ et espace du joueur (gauche, droite, haut, bas, espace) | `moi`, `touche` |
 | `quand choisit "id"` | réponse à une fenêtre `menu` ou à un `panneau` | `moi`, `choix` (numéro dès 1 ; 0 = panneau fermé par ×), `choix_texte` |
@@ -59,6 +64,7 @@ une liste de tout ça, ou une variable (réévaluée à chaque fois : `quand mar
 | `projectile DE, VERS [, "#couleur" [, taille [, vrai]]]` | tir animé (vrai = explosion) |
 | `menu j, "id", "Titre", ["choix 1", "choix 2"]` | fenêtre de choix → `quand choisit "id"` |
 | `log valeur` | écrit dans la console de l'éditeur |
+| `marcher_au_clic faux` / `vrai` (ou `marcher_au_clic j, faux`) | un clic sur le sol ne fait plus marcher l'avatar (le script reçoit quand même `quand clique case`) ; penser à remettre `vrai` en fin de partie |
 | `verifier condition, "message"` | dans un test : compte une vérification |
 
 | `panneau j, "id", "Titre", [éléments] [, "options"]` | panneau privé riche (cartes, images, boutons…), voir plus bas |
@@ -113,6 +119,23 @@ pour chaque c dans cibles
 fin
 panneau moi, "vote", "Qui éliminer ?", [rangee(portraits), minuteur(30), bouton("Ne pas voter", "#555")], "fixe garder large"
 ```
+
+### Sprites : des images sur les cases (unités, arbres, pions, flèches…)
+`s = sprite(image, case [, taille])` (image : `"img:nom"`, un emoji `"🌲"`, ou `"https://…"`) ; le client la dessine
+debout sur la case. **Mieux que des bots ou des furnis** pour les jeux visuels : 500 par room, déplacements fluides.
+`deplacer s, case(x, y) [, secondes]` (glisse ; la position du script change tout de suite) · `supprimer s` · `sprites()`.
+Propriétés : `s.x s.y s.case` (lecture), `s.image`, `s.taille` (0,2 à 4), `s.hauteur` (en cases, pour voler),
+`s.visible`, `s.pour = [j1, j2]` (seuls eux le voient ; `rien` : tout le monde), `s.cliquable = vrai` (→ `quand clique s`)
++ variables libres (`s.pv`). `barre s, …`, `etiquette s, …`, `projectile s, cible` marchent. Un sprite non cliquable
+laisse passer le clic : c'est alors `quand clique case` qui part. Ils disparaissent quand le script s'arrête.
+
+### Sauvegarde (gardé même après un redémarrage)
+`sauver(j, "cle", valeur)` / `charger(j, "cle" [, défaut])` / `effacer(j, "cle")` : pour un joueur ;
+`sauver("cle", valeur)` / `charger("cle" [, défaut])` : pour la room. Valeurs : nombres, textes, vrai/faux, listes,
+dictionnaires (pas de joueur : garder `j.nom`). `classement("cle" [, n [, "croissant"]])` → `[[nom, valeur], …]` des
+joueurs (valeurs numériques). Clés : lettres, chiffres, `_`. Limites : 100 clés par joueur, 300 pour la room, 16 000
+caractères par valeur. Pendant les tests, rien n'est écrit (mémoire). Exemple : progression d'un RPG dans
+`sauver(j, "perso", {niveau: j.niveau, or: j.or})`, relue à l'entrée.
 
 ### Images et sons
 - **Bibliothèque de l'hôtel** : `"img:nom"` (image) et `"son:nom"` (son), ajoutés par un staff. La liste est dans
@@ -175,5 +198,5 @@ logique dans des fonctions pour pouvoir la tester.
 
 ### Chat et éditeur
 `:tag nom` + double-clic : nommer des furnis · `:untag` · `:tags` · `:coords` (sa case) · `:script` (éditeur) ·
-`:script stop` / `:script start` · `:script media` (images et sons de la bibliothèque) · staff : `:script image nom
+`:script stop` / `:script start` · `:script donnees` (combien de données gardées) / `:script donnees effacer` · `:script media` (images et sons de la bibliothèque) · staff : `:script image nom
 https://…`, `:script son nom https://…`, `:script media supprimer img:nom`. L'éditeur a : Enregistrer et lancer, Vérifier, Tester, Copier pour l'IA.

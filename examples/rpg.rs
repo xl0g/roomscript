@@ -8,7 +8,8 @@
 //   Dans le chat : !aide · !stats · !quetes · !sac
 //
 // Quêtes : 📜 La lettre du maire · 🍄 Les champignons de la cuisinière · 🐺 La chasse · 👑 Le Roi gobelin.
-// La progression est gardée tant que le script tourne (elle repart de zéro s'il est relancé).
+// La progression de chaque joueur est sauvée (RoomScript 0.3) : niveau, or, quêtes… on la retrouve en revenant,
+// même après un redémarrage. !recommencer repart de zéro.
 
 // ---------- La carte ----------
 // la forêt où rôdent les monstres (x 17-29, y 8-21)
@@ -54,8 +55,29 @@ fonction xp_pour(niveau)
   retour niveau * 20
 fin
 
+// ce qui est sauvé pour chaque joueur
+CHAMPS = ["niveau", "xp", "pv_max", "pv_rpg", "atk", "def", "or", "potions", "q_lettre", "q_champi", "champis", "q_chasse",
+          "chasse", "q_roi", "titre"]
+
+fonction sauver_perso(j)
+  si j.niveau = rien alors retour rien
+  local d = {}
+  pour chaque c dans CHAMPS
+    d[c] = j[c]
+  fin
+  sauver(j, "perso", d)
+fin
+
 fonction preparer_joueur(j)
   si j.niveau != rien alors retour rien
+  local d = charger(j, "perso")
+  si d != rien alors
+    pour chaque c dans CHAMPS
+      j[c] = d[c]
+    fin
+    j.combat = rien
+    retour rien
+  fin
   j.niveau = 1
   j.xp = 0
   j.pv_max = 25
@@ -452,17 +474,33 @@ fin
 au demarrage
   preparer_monde()
   hud "🏰 LE VILLAGE D'ELDOR   ·   marche sur les dalles 💬 pour parler   ·   !aide"
+  local tours = 0
   tant que vrai
     tour_monde()
+    tours += 1
+    // toutes les 10 secondes environ : la progression de chacun est sauvée
+    si tours % 16 = 0 alors
+      pour chaque j dans joueurs
+        sauver_perso(j)
+      fin
+    fin
     attendre 0.6
   fin
+fin
+
+quand sort
+  sauver_perso(moi)
 fin
 
 quand entre
   attendre 1
   preparer_joueur(moi)
   etiquette_joueur(moi)
-  dire "🏰 Bienvenue à Eldor, {moi.nom} ! Va voir la Maire Odile (dalle 💬 au nord du village). !aide pour l'aide."
+  si moi.xp > 0 ou moi.niveau > 1 alors
+    dire "🏰 Bon retour à Eldor, {moi.nom} ! Niveau {moi.niveau}, {moi.or} pièces. (!quetes pour tes quêtes)"
+  sinon
+    dire "🏰 Bienvenue à Eldor, {moi.nom} ! Va voir la Maire Odile (dalle 💬 au nord du village). !aide pour l'aide."
+  fin
 fin
 
 quand marche sur dalles_pnj
@@ -515,13 +553,19 @@ quand dit
   local m = minuscules(message)
   preparer_joueur(moi)
   si m = "!aide" alors
-    dire "🏰 Marche sur les dalles 💬 pour parler aux habitants. Approche-toi d'un monstre pour le combattre. !stats · !quetes · !sac"
+    dire "🏰 Marche sur les dalles 💬 pour parler aux habitants. Approche-toi d'un monstre pour le combattre. !stats · !quetes · !sac · !recommencer"
   sinon si m = "!stats" alors
     dire "⭐ Niveau {moi.niveau} · XP {moi.xp}/{xp_pour(moi.niveau)} · ❤ {moi.pv_rpg}/{moi.pv_max} · ⚔ {moi.atk} · 🛡 {moi.def} · 💰 {moi.or} or"
   sinon si m = "!sac" alors
     dire "🎒 {moi.potions} potion(s) · {moi.or} or · {moi.champis} champignon(s)"
   sinon si m = "!quetes" alors
     dire journal(moi)
+  sinon si m = "!recommencer" alors
+    effacer(moi, "perso")
+    moi.niveau = rien
+    preparer_joueur(moi)
+    etiquette_joueur(moi)
+    dire "🔄 Ta progression repart de zéro."
   fin
 fin
 
@@ -615,4 +659,21 @@ test "la chasse compte les victoires"
   verifier moi.chasse = 3, "3 monstres comptés"
   agir(moi, "chasse_rendre")
   verifier moi.q_chasse = "fini", "quête de chasse terminée"
+fin
+
+test "la progression est sauvée et relue"
+  moi.niveau = rien
+  preparer_joueur(moi)
+  gagner_xp(moi, 25)
+  moi.or = 77
+  moi.q_lettre = "fini"
+  sauver_perso(moi)
+  moi.niveau = rien
+  moi.or = 0
+  preparer_joueur(moi)
+  verifier moi.niveau = 2 et moi.or = 77 et moi.q_lettre = "fini", "relue depuis la sauvegarde"
+  effacer(moi, "perso")
+  moi.niveau = rien
+  preparer_joueur(moi)
+  verifier moi.niveau = 1 et moi.or = 15, "!recommencer : repart de zéro"
 fin

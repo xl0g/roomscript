@@ -14,7 +14,7 @@ final class Parser {
     static final Set<String> COMMANDS = Set.of("dire", "annoncer", "tp", "teleporter", "effet", "geler", "liberer",
             "expulser", "basculer", "etat", "deplacer", "log", "afficher", "parler", "marcher", "supprimer", "barre",
             "hud", "etiquette", "projectile", "menu", "verifier", "panneau", "voile", "flash", "secouer", "banniere", "son",
-            "musique");
+            "musique", "marcher_au_clic");
     static final Set<String> RESERVED = Set.of("quand", "fin", "si", "alors", "sinon", "tant", "faire", "pour",
             "chaque", "dans", "repeter", "fois", "attendre", "stop", "sortir", "retour", "et", "ou", "non", "vrai",
             "faux", "rien", "local", "fonction");
@@ -216,9 +216,15 @@ final class Parser {
                 arg = expr();
             }
             case "clique" -> {
-                kind = Kind.CLIQUE;
                 accept("sur");
-                arg = expr();
+                // « quand clique case » : un clic sur n'importe quelle case du sol (cible = la case)
+                if (peek().t() == T.ID && peek().k().equals("case") && (peek(1).t() == T.NL || peek(1).t() == T.EOF)) {
+                    next();
+                    kind = Kind.CLIQUE_CASE;
+                } else {
+                    kind = Kind.CLIQUE;
+                    arg = expr();
+                }
             }
             case "choisit" -> {
                 kind = Kind.CHOISIT;
@@ -513,6 +519,26 @@ final class Parser {
                     }
                     expect("]");
                     return new ListLit(line, items);
+                }
+                if (accept("{")) {
+                    // dictionnaire : {pv: 10, "nom": "Rex"}
+                    List<String> keys = new ArrayList<>();
+                    List<Expr> values = new ArrayList<>();
+                    if (!at("}")) {
+                        do {
+                            if (at("}")) break; // virgule finale
+                            Tok k = peek();
+                            if (k.t() == T.ID) keys.add(k.s());
+                            else if (k.t() == T.STR) keys.add(k.s());
+                            else if (k.t() == T.NUM) keys.add(k.n() == Math.rint(k.n()) ? Long.toString((long) k.n()) : Double.toString(k.n()));
+                            else throw err("un nom de clé est attendu dans { } (ex. {pv: 10, nom: \"Rex\"})");
+                            next();
+                            expect(":");
+                            values.add(expr());
+                        } while (accept(","));
+                    }
+                    expect("}");
+                    return new DictLit(line, keys, values);
                 }
                 throw err("une valeur est attendue");
             }

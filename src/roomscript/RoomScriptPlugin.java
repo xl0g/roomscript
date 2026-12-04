@@ -59,9 +59,14 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     private ScheduledExecutorService scheduler;
     private final Policy policy = new Policy();
     private final Media media = new Media();
+    private final Store store = new Store(() -> Emulator.getDatabase().getDataSource().getConnection());
 
     Media media() {
         return media;
+    }
+
+    Store store() {
+        return store;
     }
 
     Policy policy() {
@@ -82,6 +87,25 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     /** Clic simple sur un avatar / bot, ou sur un furni : on lit l'id sans consommer le paquet. */
     private final ICallable clickUser = h -> onClickPacket(h, true);
     private final ICallable clickFurni = h -> onClickPacket(h, false);
+    /** Un clic sur le sol : le client demande à marcher vers une case. Le script peut l'empêcher (marcher_au_clic faux). */
+    private final ICallable walk = this::onWalkPacket;
+
+    private void onWalkPacket(polaris.messages.incoming.MessageHandler h) {
+        try {
+            User u = h.client == null ? null : h.client.getUser();
+            if (u == null) return;
+            Room room = u.getUserInfo().getCurrentRoom();
+            if (room == null) return;
+            Engine e = engines.get(room.getId());
+            if (e == null) return;
+            ByteBuf b = h.packet.getBuffer();
+            if (b.readableBytes() < 8) return;
+            int x = b.getInt(b.readerIndex()), y = b.getInt(b.readerIndex() + 4);
+            if (e.onClickTile(u, x, y)) h.isCancelled = true;
+        } catch (Exception ex) {
+            LOGGER.debug("roomscript clic sur le sol", ex);
+        }
+    }
 
     private void onClickPacket(polaris.messages.incoming.MessageHandler h, boolean unit) {
         try {
@@ -111,6 +135,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (clicksHooked || Emulator.getGameServer() == null) return;
         Emulator.getGameServer().getPacketManager().registerCallable(Incoming.ClickUserEvent, clickUser);
         Emulator.getGameServer().getPacketManager().registerCallable(Incoming.ClickFurniEvent, clickFurni);
+        Emulator.getGameServer().getPacketManager().registerCallable(Incoming.RoomUserWalkEvent, walk);
         clicksHooked = true;
         LOGGER.info("RoomScript : clics sur les avatars, bots et furnis branchés");
     }
@@ -145,6 +170,14 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         }
         policy.installPermission();
         media.init();
+        store.init();
+        scheduler.scheduleWithFixedDelay(() -> {
+            try {
+                store.flush(null);
+            } catch (Exception e) {
+                LOGGER.error("RoomScript : écriture des données", e);
+            }
+        }, 2, 2, TimeUnit.SECONDS);
         Emulator.getPluginManager().registerEvents(this, this);
         hookClicks(); // au démarrage le serveur de jeu n'existe pas encore : voir onEmulatorLoaded
         // Au démarrage de l'émulateur les plugins chargent avant les rooms ; lors d'un rechargement, elles sont là.
@@ -161,10 +194,12 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         try {
             if (Emulator.getGameServer() != null) Emulator.getGameServer().getPacketManager().unregisterCallables(Incoming.ClickUserEvent, clickUser);
             if (Emulator.getGameServer() != null) Emulator.getGameServer().getPacketManager().unregisterCallables(Incoming.ClickFurniEvent, clickFurni);
+            if (Emulator.getGameServer() != null) Emulator.getGameServer().getPacketManager().unregisterCallables(Incoming.RoomUserWalkEvent, walk);
         } catch (Exception ignored) {
         }
         for (Engine e : engines.values()) e.stop();
         engines.clear();
+        store.flush(null);
         if (scheduler != null) scheduler.shutdownNow();
         media.shutdown();
     }
@@ -422,6 +457,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (e != null) e.stop();
         tags.remove(event.room.getId());
         logs.remove(event.room.getId());
+        int rid = event.room.getId();
+        scheduler.execute(() -> store.forget(rid));
     }
 
     @EventHandler
@@ -438,6 +475,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         scheduler.schedule(() -> {
             if (event.room.getUser(u.getUserInfo().getId()) == null) return;
             sendOverlay(u, e);
+            e.spriteSnapshot(u);
             e.onEnter(u);
         }, 1000, TimeUnit.MILLISECONDS);
     }
@@ -446,7 +484,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     public void onExit(UserExitRoomEvent event) {
         int id = event.user.getUserInfo().getId();
         tagMode.remove(id);
-        for (Engine e : engines.values()) if (e.present.contains(id)) e.onExit(event.user);
+        for (Engine e : engines.values()) {
+            if (e.present.contains(id)) e.onExit(event.user);
+            e.forgetPlayer(id);
+        }
         for (Set<Integer> s : editors.values()) s.remove(id);
     }
 
@@ -538,6 +579,17 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                 }
             }
             case ":script" -> {
+                if (Lexer.fold(arg.toLowerCase()).startsWith("donnees")) {
+                    if (Lexer.fold(arg.toLowerCase()).matches("donnees\\s+effacer")) {
+                        int n = store.wipe(room.getId());
+                        tell(u, n < 0 ? "Effacement impossible pour l'instant." : n + " donnée(s) gardée(s) par le script de cette room effacée(s).");
+                    } else {
+                        int[] c = store.count(room.getId());
+                        tell(u, "Données gardées par le script de cette room : " + c[0] + " (pour " + c[1] + " joueur(s) ou la room). "
+                                + "« :script donnees effacer » pour tout effacer.");
+                    }
+                    return;
+                }
                 if (arg.toLowerCase().startsWith("publier ")) {
                     publishLib(u, room, arg.substring(8).trim());
                     return;
@@ -640,6 +692,15 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (a.equals("media")) {
             // un client demande le contenu d'images ou de sons qu'un panneau, un son ou la musique lui montrent
             onMediaRequest(u, room, in);
+            return;
+        }
+        if (a.equals("sprite")) {
+            // un clic sur un sprite cliquable (vérifié : il existe, il est cliquable et ce joueur le voit)
+            Engine e = engines.get(room.getId());
+            try {
+                if (e != null && in.has("i")) e.onClickSprite(u, in.get("i").getAsInt());
+            } catch (Exception ignored) {
+            }
             return;
         }
         if (a.equals("key")) {

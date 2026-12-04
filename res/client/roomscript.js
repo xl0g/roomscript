@@ -122,6 +122,7 @@
         ['Actions', 'dire "texte"            bulle pour le joueur (ou: dire j, "texte")\nannoncer "texte"        bulle pour toute la room\nparler "texte"          le joueur le dit à voix haute\ntp #depart              téléporter (ou: tp j, case(3,4))\neffet 4 / effet 0       effet d\'avatar / enlever\ngeler / liberer / expulser\nbasculer #lampe         état suivant\netat #lampe, 2          état précis\ndeplacer #bloc, 3, 4    déplacer un furni\nlog valeur              écrire dans la console'],
         ['Bots, barres, bandeau', 'z = creer_bot("Zombie", "hd-180-1361.ch-215-1218", case(3, 1))\nmarcher z, case(5, 9)     supprimer z     bots()  (tous les bots du script)\nz.pv = 2   z.bouge   z.case   distance(z, moi)\nquand clique zombies … fin   (clic sur un bot, un joueur ou un furni ; « cible » = ce qui est cliqué)\nbarre z, z.pv, 2            barre de vie au-dessus (furni, joueur ou bot)\nbarre #mur[1], 30, 40, "Mur"   ·   barre z, rien  (enlever)\netiquette z, "♔", "#ffffff"   texte au-dessus (etiquette z, rien pour l\'enlever)\nhud "Vague {vague}"          bandeau en haut de l\'écran pour toute la room\nf = poser("hween13_castleturret1", case(5, 5))   furni temporaire (supprimer f)\nprojectile tour, z, "#ffe066", 6, faux   tir animé (vrai = explosion)\nmenu moi, "achat", "Titre", ["Choix 1", "Choix 2"]  puis  quand choisit "achat" … fin  (« choix » = numéro)'],
         ['Panneaux, images, sons', 'panneau moi, "role", "Ton rôle", [carte("Voyante", "img:voyante", "Chaque nuit…"), bouton("OK")]\n  → quand choisit "role" … fin   (choix = n° du bouton, 0 = fermé)   ·   panneau j, "role", rien  (fermer)\n  options : "fixe" (pas de ×) "large" "etroit" "modal" "retourner" (cartes retournées) "garder" "haut" "bas"\néléments : carte(titre, image, texte, "#coul") · image("img:nom") · ligne("texte", "grand") · bouton("OK") ou bouton(carte(…))\n           rangee([…]) · jauge(v, max, "PV") · minuteur(30) · avatar(j, "légende")  ·  un texte seul = une ligne\nimages : "img:nom" (bibliothèque, « :script media ») · un emoji "🐺" · "https://…" (rangs autorisés)\nvoile "#0a0a30", 0.7, 2   (toute la room ; voile rien)   ·   flash "#ff0000"   ·   secouer\nbanniere "LA NUIT TOMBE", 3   ·   son "son:hurlement", 80   ·   musique "son:nuit", 40 / musique rien\n(voile, flash, secouer, banniere, son, musique : toute la room ; un joueur en premier pour lui seul)'],
+        ['Sprites, clics, sauvegarde, dictionnaires', 's = sprite("img:soldat", case(5, 5))   (ou un emoji "🌲" ; sprite(image, case, taille))\ndeplacer s, case(8, 5), 0.6   (glisse en 0,6 s)  ·  supprimer s  ·  sprites()\ns.image = "🔥"  s.taille = 1.5  s.hauteur = 1  s.visible = faux  s.pour = [moi]  s.cliquable = vrai\nquand clique s … fin   ·   barre s, 3, 5   ·   etiquette s, "Roi"\nquand clique case … fin   (cible = la case cliquée)   ·   marcher_au_clic faux  (le clic ne fait plus marcher)\nsauver(moi, "niveau", 3) · charger(moi, "niveau", 1) · sauver("record", 42) · effacer(moi, "niveau")\nclassement("score", 10) → [[nom, score], …]   (classement("temps", 10, "croissant"))\nd = {pv: 10, nom: "Rex"}   d.pv -= 1   d["nom"]   cles(d)   valeurs(d)   "pv" dans d   pour chaque k dans d'],
         ['Logique', 'si x > 3 alors … sinon si … sinon … fin\nsi cond alors <une instruction>   (sur une ligne)\ntant que cond … fin     repeter 3 fois … fin\npour i de 1 a 10 … fin  pour chaque j dans joueurs … fin\nattendre 2   (secondes ; aussi 500 ms, 1 minute)\nstop · sortir (d\'une boucle) · retour valeur\nfonction nom(a, b) … fin'],
         ['Variables', 'score = 0              globale à la room\nlocal t = 3            seulement dans ce bloc\nmoi.vies = 3           à chaque joueur la sienne\nmoi.nom moi.x moi.y    joueur ;  furni.etat furni.x furni.type\n"Salut {moi.nom} !"    texte avec valeurs dedans\net ou non · = != < > · dans · + - * / %\nListes : [1, 2, 3]   l[1] est le premier'],
         ['Fonctions', 'hasard(1, 6) · hasard(liste) · melanger(l) · prendre(l, n)\nlongueur(x) · ajouter(l, x) · retirer(l, x) · position(l, x)\ntrier(l) · inverser(l) · liste(5) → [1..5]\nmaintenant() · chrono(secondes) → 1:05.3\njoueurs · joueur("pseudo") · sur(j, cible)\nfurnis("type") · furnis_en(x, y) · tag("nom")\narrondi · plancher · abs · min · max · texte · nombre\nminuscules · majuscules · commence · contient'],
@@ -521,7 +522,7 @@
             var e = barEls[k];
             var rect = null;
             try {
-                rect = engine.getRoomObjectBoundingRectangle(roomId, +parts[1], +parts[0], 1);
+                rect = parts[0] === '-1' ? sprRect(parts[1]) : engine.getRoomObjectBoundingRectangle(roomId, +parts[1], +parts[0], 1);
             } catch (err) {
                 rect = null;
             }
@@ -574,7 +575,7 @@
         var p = key.split(':');
         var r = null;
         try {
-            r = api.getRoomEngine().getRoomObjectBoundingRectangle(roomId, +p[1], +p[0], 1);
+            r = p[0] === '-1' ? sprRect(p[1]) : api.getRoomEngine().getRoomObjectBoundingRectangle(roomId, +p[1], +p[0], 1);
         } catch (e) {
             r = null;
         }
@@ -1228,6 +1229,7 @@
 
     /** Le script s'arrête ou le joueur change de room : tout ce qu'il affichait disparaît. */
     function resetFx(room) {
+        sprClear();
         closePanels(room);
         setVeil(null);
         overlayVeilKey = '';
@@ -1243,6 +1245,162 @@
         if (watchedRoom !== null && r !== watchedRoom) resetFx(null);
         watchedRoom = r;
     }, 500);
+
+    // --- sprites : des images posées sur les cases, dessinées ici (le serveur n'envoie que ceux que ce joueur voit) ---
+    var spr = {};              // id → { el, x, y, z, fx, fy, fz, t0, dur, size, key }
+    var sprLayer = null, sprLooping = false, sprLastClick = 0;
+
+    function sprEnsureLayer() {
+        if (sprLayer && document.body.contains(sprLayer)) return;
+        sprLayer = el('div', 'position:fixed;left:0;top:0;width:0;height:0;z-index:34;pointer-events:none');
+        document.body.appendChild(sprLayer);
+    }
+
+    function sprPos(s, now) {
+        var k = s.dur > 0 ? Math.min(1, (now - s.t0) / (s.dur * 1000)) : 1;
+        return { x: s.fx + (s.x - s.fx) * k, y: s.fy + (s.y - s.fy) * k, z: s.fz + (s.z - s.fz) * k };
+    }
+
+    function sprContent(s, d) {
+        var key = d.img ? 'm:' + d.img.m + ':' + (d.img.h || '') : 'e:' + (d.e || '');
+        if (key === s.key) return;
+        s.key = key;
+        s.el.textContent = '';
+        if (d.img) {
+            var img = el('img', 'width:100%;height:auto;display:block;pointer-events:none;user-select:none');
+            img.alt = '';
+            img.draggable = false;
+            s.el.appendChild(img);
+            getMedia(d.img, function (url) {
+                if (url && s.key === key) img.src = url;
+            });
+            s.isImg = true;
+        } else {
+            s.el.appendChild(el('span', 'display:block;line-height:1;white-space:nowrap;text-shadow:0 2px 3px rgba(0,0,0,.5);pointer-events:none', d.e || ''));
+            s.isImg = false;
+        }
+    }
+
+    function sprRemove(id) {
+        var s = spr[id];
+        if (!s) return;
+        s.el.remove();
+        delete spr[id];
+    }
+
+    function sprClear() {
+        Object.keys(spr).forEach(sprRemove);
+    }
+
+    function onSpr(d) {
+        if (d.room !== currentRoomId()) return;
+        sprEnsureLayer();
+        if (d.reset) sprClear();
+        (d.del || []).forEach(function (id) { sprRemove(id); });
+        var now = performance.now();
+        (d.up || []).forEach(function (u) {
+            if (typeof u.i !== 'number' || typeof u.x !== 'number' || typeof u.y !== 'number') return;
+            var s = spr[u.i];
+            if (!s) {
+                s = spr[u.i] = { el: el('div', 'position:fixed;left:0;top:0;transform:translate(-50%,-100%);display:none'),
+                    x: u.x, y: u.y, z: +u.z || 0, fx: u.x, fy: u.y, fz: +u.z || 0, t0: now, dur: 0, key: null };
+                s.el.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var t = Date.now();
+                    if (!s.click || t - sprLastClick < 120) return;
+                    sprLastClick = t;
+                    send({ a: 'sprite', i: u.i });
+                });
+                s.el.addEventListener('mousedown', function (e) { if (s.click) e.stopPropagation(); });
+                sprLayer.appendChild(s.el);
+            } else if (s.x !== u.x || s.y !== u.y || s.z !== (+u.z || 0)) {
+                var p = sprPos(s, now);
+                s.fx = p.x;
+                s.fy = p.y;
+                s.fz = p.z;
+                s.t0 = now;
+            }
+            s.x = u.x;
+            s.y = u.y;
+            s.z = +u.z || 0;
+            s.dur = Math.max(0, Math.min(30, +u.d || 0));
+            if (!s.dur) { s.fx = s.x; s.fy = s.y; s.fz = s.z; }
+            s.size = Math.max(0.2, Math.min(4, +u.s || 1));
+            s.click = !!u.c;
+            s.el.style.pointerEvents = s.click ? 'auto' : 'none';
+            s.el.style.cursor = s.click ? 'pointer' : 'default';
+            sprContent(s, u);
+        });
+        if (!sprLooping && Object.keys(spr).length) {
+            sprLooping = true;
+            requestAnimationFrame(sprFrame);
+        }
+    }
+
+    // la case (x, y, z) → le point de l'écran, comme le moteur de la room le calcule pour ses objets
+    function tileToScreen(geo, canvas, scale, x, y, z) {
+        var p = geo.getScreenPoint({ x: x, y: y, z: z });
+        if (!p) return null;
+        var cw = canvas.isFlipped ? -canvas.width : canvas.width;
+        var ch = canvas.isFlipped ? -canvas.height : canvas.height;
+        return {
+            x: Math.round(p.x) * scale + Math.round(cw / 2) + (canvas.screenOffsetX || 0),
+            y: Math.round(p.y) * scale + Math.round(ch / 2) + (canvas.screenOffsetY || 0)
+        };
+    }
+
+    function sprFrame() {
+        var ids = Object.keys(spr);
+        var roomId = currentRoomId();
+        if (!ids.length || roomId !== overlay.room) {
+            sprLooping = false;
+            return;
+        }
+        var geo = null, canvas = null, scale = 1;
+        try {
+            var eng = api.getRoomEngine();
+            geo = eng.getRoomInstanceGeometry(roomId, 1);
+            canvas = eng.getRoomInstanceRenderingCanvas(roomId, 1);
+            if (canvas) {
+                if (typeof eng.getCanvasTransformScale === 'function') scale = eng.getCanvasTransformScale(canvas);
+                else if (typeof canvas.scale === 'number') scale = canvas.scale;
+            }
+        } catch (e) {
+            geo = null;
+        }
+        var now = performance.now();
+        var abs = Math.abs(scale) || 1;
+        ids.forEach(function (id) {
+            var s = spr[id];
+            var pt = null;
+            if (geo && canvas) {
+                var p = sprPos(s, now);
+                try { pt = tileToScreen(geo, canvas, scale, p.x, p.y, p.z); } catch (e) { pt = null; }
+                if (pt) s.depth = p.x + p.y;
+            }
+            if (!pt) {
+                s.el.style.display = 'none';
+                return;
+            }
+            s.el.style.display = 'block';
+            s.ax = Math.round(pt.x);
+            s.ay = Math.round(pt.y + 10 * abs);
+            s.el.style.left = s.ax + 'px';
+            s.el.style.top = s.ay + 'px';
+            s.el.style.zIndex = String(Math.round(s.depth * 10) + 1000);
+            if (s.isImg) s.el.style.width = Math.round(64 * s.size * abs) + 'px';
+            else s.el.style.fontSize = Math.round(40 * s.size * abs) + 'px';
+        });
+        requestAnimationFrame(sprFrame);
+    }
+
+    // le cadre d'un sprite, d'après sa position (ancré en bas au centre) et sa taille affichée
+    function sprRect(id) {
+        var s = spr[id];
+        if (!s || s.el.style.display === 'none' || typeof s.ax !== 'number') return null;
+        var w = s.el.offsetWidth, h = s.el.offsetHeight;
+        return { x: s.ax - w / 2, y: s.ay - h, width: w, height: h };
+    }
 
     function onMessage(data) {
         if (!data || typeof data.t !== 'string') return;
@@ -1286,6 +1444,10 @@
         }
         if (data.t === 'reset') {
             resetFx(data.room);
+            return;
+        }
+        if (data.t === 'spr') {
+            onSpr(data);
             return;
         }
         if (data.t === 'open') {

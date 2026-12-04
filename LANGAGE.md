@@ -52,6 +52,14 @@ Une image : `"img:nom"` (bibliothèque de l'hôtel, `:script media`), un emoji `
 Effets (toute la room, ou un joueur en premier) : `voile "#0a0a30", 0.7, 2` / `voile rien` · `flash "#ff0000"` ·
 `secouer` · `banniere "LA NUIT TOMBE", 3` · `son "son:hurlement", 80` · `musique "son:nuit", 40` / `musique rien`.
 
+## Sprites, clic sur le sol, sauvegarde, dictionnaires
+`s = sprite("img:soldat", case(5, 5))` (ou un emoji) · `deplacer s, case(8, 5), 0.6` · `supprimer s` · `sprites()` ·
+`s.image` `s.taille` `s.hauteur` `s.visible` `s.pour = [moi]` `s.cliquable = vrai` → `quand clique s`.
+`quand clique case` (cible = la case) · `marcher_au_clic faux`.
+`sauver(moi, "niveau", 3)` · `charger(moi, "niveau", 1)` · `sauver("record", 42)` · `effacer(moi, "niveau")` ·
+`classement("score", 10)`.
+`d = {pv: 10, nom: "Rex"}` · `d.pv -= 1` · `d["nom"]` · `cles(d)` `valeurs(d)` `copie(d)` · `"pv" dans d`.
+
 ## Logique et valeurs
 `si … alors … sinon si … sinon … fin` · `si cond alors instruction` (une ligne) · `tant que … fin` ·
 `repeter N fois … fin` · `pour i de 1 a 10 … fin` (ne tourne pas si le début dépasse la fin ; `pour i de 10 a 1 pas -1` pour descendre) · `pour chaque j dans liste … fin` · `attendre 2` (s, ms, minutes) ·

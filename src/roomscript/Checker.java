@@ -29,7 +29,7 @@ final class Checker {
             Map.entry("basculer", 1), Map.entry("etat", 2), Map.entry("deplacer", 2), Map.entry("supprimer", 1),
             Map.entry("barre", 1), Map.entry("etiquette", 1), Map.entry("projectile", 2), Map.entry("menu", 3),
             Map.entry("verifier", 1), Map.entry("panneau", 2), Map.entry("voile", 1), Map.entry("banniere", 1),
-            Map.entry("son", 1), Map.entry("musique", 1));
+            Map.entry("son", 1), Map.entry("musique", 1), Map.entry("marcher_au_clic", 1));
 
     private final Program prog;
     private final Set<String> roomTags;
@@ -131,8 +131,9 @@ final class Checker {
         switch (s) {
             case Assign a -> {
                 if (a.target() instanceof Get g && RESERVEES.contains(g.name()))
-                    out.add(new Diag(a.line(), true, "« ." + g.name() + " » est une propriété intégrée des joueurs et des bots : "
-                            + "elle ne se change pas. Utilise un autre nom (par ex. « ." + g.name() + "_jeu »)."));
+                    out.add(new Diag(a.line(), !(g.name().equals("x") || g.name().equals("y") || g.name().equals("nom")),
+                            "si c'est un joueur, un bot ou un sprite : « ." + g.name() + " » est une propriété intégrée, elle ne se "
+                            + "change pas. Utilise un autre nom (par ex. « ." + g.name() + "_jeu »). Pour un dictionnaire, c'est permis."));
                 if (!(a.target() instanceof Var)) expr(a.target(), ctx);
                 expr(a.value(), ctx);
             }
@@ -212,6 +213,9 @@ final class Checker {
             case ListLit l -> {
                 for (Expr x : l.items()) expr(x, ctx);
             }
+            case DictLit d -> {
+                for (Expr x : d.values()) expr(x, ctx);
+            }
             case Bin b -> {
                 expr(b.a(), ctx);
                 expr(b.b(), ctx);
@@ -241,6 +245,7 @@ final class Checker {
         if (n.equals("moi") && (ctx == Kind.TIMER || ctx == Kind.DEMARRAGE))
             out.add(new Diag(line, false, "pas de « moi » dans « toutes les … » ni « au demarrage » (aucun joueur "
                     + "n'a déclenché le bloc) : utilise « pour chaque j dans joueurs »"));
+        if (need == Kind.CLIQUE && ctx == Kind.CLIQUE_CASE) need = null;
         if (need != null && need != ctx)
             out.add(new Diag(line, false, "« " + n + " » n'existe que dans « quand " + need.name().toLowerCase() + " »"));
     }

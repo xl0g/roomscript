@@ -18,6 +18,7 @@ final class Ast {
     record Var(int line, String name) implements Expr {}
     record TagRef(int line, String name) implements Expr {}
     record ListLit(int line, List<Expr> items) implements Expr {}
+    record DictLit(int line, List<String> keys, List<Expr> values) implements Expr {}
     record Bin(int line, String op, Expr a, Expr b) implements Expr {}
     record Un(int line, String op, Expr a) implements Expr {}
     record Get(int line, Expr obj, String name) implements Expr {}
@@ -42,7 +43,7 @@ final class Ast {
     record Cmd(int line, String name, List<Expr> args) implements Stmt {}
     record ExprStmt(int line, Expr e) implements Stmt {}
 
-    enum Kind { ENTRE, SORT, MARCHE, QUITTE, CLIQUE, DIT, TOUCHE, CHOISIT, TIMER, DEMARRAGE }
+    enum Kind { ENTRE, SORT, MARCHE, QUITTE, CLIQUE, CLIQUE_CASE, DIT, TOUCHE, CHOISIT, TIMER, DEMARRAGE }
 
     record Handler(int line, Kind kind, Expr arg, double factor, List<Stmt> body) {}
 

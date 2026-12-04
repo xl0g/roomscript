@@ -19,7 +19,8 @@ final class Builtins {
     static final String HELP = "hasard, melanger, prendre, longueur, texte, nombre, arrondi, plancher, abs, min, max, "
             + "ajouter, retirer, contient, commence, majuscules, minuscules, maintenant, chrono, joueurs, joueur, "
             + "case, zone, furnis, furnis_en, tag, sur, liste, inverser, trier, position, compter, creer_bot, bots, distance, defiler, sin, cos, racine, pi, poser, remplir, "
-            + "carte, image, ligne, bouton, rangee, jauge, minuteur, avatar, existe_media";
+            + "carte, image, ligne, bouton, rangee, jauge, minuteur, avatar, existe_media, "
+            + "cles, valeurs, copie, sauver, charger, effacer, classement, sprite, sprites";
 
     /** Les éléments de panneau : nom → [arguments minimum, aide]. */
     static final java.util.Map<String, String> UI_USAGE = java.util.Map.of(
@@ -94,6 +95,7 @@ final class Builtins {
                 need(name, a, 1, line, "longueur(liste ou texte)");
                 Object v = a.get(0);
                 if (v instanceof List<?> l) return (double) l.size();
+                if (v instanceof Values.Dict d) return (double) d.size();
                 if (v == null) return 0.0;
                 return (double) Engine.text(v).length();
             }
@@ -142,7 +144,11 @@ final class Builtins {
                 return l;
             }
             case "retirer" -> {
-                need(name, a, 2, line, "retirer(liste, valeur)");
+                need(name, a, 2, line, "retirer(liste, valeur) ou retirer(dictionnaire, clé)");
+                if (a.get(0) instanceof Values.Dict d) {
+                    d.remove(Engine.text(a.get(1)));
+                    return d;
+                }
                 List<Object> l = list(name, a, line);
                 synchronized (l) {
                     l.removeIf(o -> Engine.eq(o, a.get(1)));
@@ -170,6 +176,7 @@ final class Builtins {
             case "contient" -> {
                 need(name, a, 2, line, "contient(texte ou liste, valeur)");
                 Object c = a.get(0), v = a.get(1);
+                if (c instanceof Values.Dict d) return d.has(Engine.text(v));
                 if (c instanceof List<?> l) {
                     for (Object o : Engine.snapshot(l)) if (Engine.eq(o, v)) return true;
                     return false;
@@ -292,6 +299,57 @@ final class Builtins {
             case "rangee" -> {
                 List<Object> items = a.size() == 1 && a.get(0) instanceof List<?> l ? Engine.snapshot(l) : new ArrayList<>(a);
                 return new Values.Ui(name, Collections.unmodifiableList(items));
+            }
+            case "cles", "valeurs" -> {
+                need(name, a, 1, line, name + "(dictionnaire)");
+                if (!(a.get(0) instanceof Values.Dict d)) throw new ScriptError(line, name + " : il faut un dictionnaire, pas " + Engine.typeName(a.get(0)));
+                List<Object> out = Engine.newList();
+                for (Object[] e : d.entries()) out.add(name.equals("cles") ? e[0] : e[1]);
+                return out;
+            }
+            case "copie" -> {
+                need(name, a, 1, line, "copie(liste ou dictionnaire)");
+                if (a.get(0) instanceof Values.Dict d) {
+                    Values.Dict out = new Values.Dict();
+                    for (Object[] e : d.entries()) out.put((String) e[0], e[1]);
+                    return out;
+                }
+                if (a.get(0) instanceof List<?> l) return copy(Engine.snapshot(l));
+                return a.get(0);
+            }
+            case "sauver" -> {
+                // sauver("clé", valeur) : pour la room ; sauver(j, "clé", valeur) : pour un joueur
+                boolean pl = !a.isEmpty() && a.get(0) instanceof Player;
+                need(name, a, pl ? 3 : 2, line, "sauver(\"clé\", valeur) ou sauver(joueur, \"clé\", valeur)");
+                eng.save(pl ? (Player) a.get(0) : null, Engine.text(a.get(pl ? 1 : 0)), a.get(pl ? 2 : 1), line);
+                return null;
+            }
+            case "charger" -> {
+                boolean pl = !a.isEmpty() && a.get(0) instanceof Player;
+                need(name, a, pl ? 2 : 1, line, "charger(\"clé\" [, défaut]) ou charger(joueur, \"clé\" [, défaut])");
+                Object v = eng.load(pl ? (Player) a.get(0) : null, Engine.text(a.get(pl ? 1 : 0)), line);
+                Object dflt = a.size() > (pl ? 2 : 1) ? a.get(pl ? 2 : 1) : null;
+                return v == null ? dflt : v;
+            }
+            case "effacer" -> {
+                boolean pl = !a.isEmpty() && a.get(0) instanceof Player;
+                need(name, a, pl ? 2 : 1, line, "effacer(\"clé\") ou effacer(joueur, \"clé\")");
+                eng.save(pl ? (Player) a.get(0) : null, Engine.text(a.get(pl ? 1 : 0)), null, line);
+                return null;
+            }
+            case "classement" -> {
+                need(name, a, 1, line, "classement(\"clé\" [, combien [, \"croissant\"]])");
+                int n = a.size() > 1 ? (int) Math.max(1, Math.min(50, Engine.num(a.get(1), line))) : 10;
+                boolean asc = a.size() > 2 && Lexer.fold(Engine.text(a.get(2))).startsWith("croiss");
+                return eng.ranking(Engine.text(a.get(0)), n, asc, line);
+            }
+            case "sprite" -> {
+                need(name, a, 2, line, "sprite(image, case [, taille])  (image : \"img:nom\", un emoji ou https://…)");
+                double size = a.size() > 2 ? Engine.num(a.get(2), line) : 1;
+                return eng.spawnSprite(a.get(0), eng.tileOf(a.get(1), line), size, line);
+            }
+            case "sprites" -> {
+                return eng.spriteList();
             }
             case "existe_media" -> {
                 need(name, a, 1, line, "existe_media(\"img:nom\") ou existe_media(\"son:nom\")");

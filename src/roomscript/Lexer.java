@@ -117,9 +117,9 @@ final class Lexer {
                 i += 2;
                 continue;
             }
-            if ("+-*/%()[],.=<>".indexOf(c) >= 0) {
-                if (c == '(' || c == '[') depth++;
-                if ((c == ')' || c == ']') && depth > 0) depth--;
+            if ("+-*/%()[],.=<>{}:".indexOf(c) >= 0) {
+                if (c == '(' || c == '[' || c == '{') depth++;
+                if ((c == ')' || c == ']' || c == '}') && depth > 0) depth--;
                 out.add(new Tok(T.OP, String.valueOf(c), 0, line));
                 i++;
                 continue;

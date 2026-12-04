@@ -37,7 +37,9 @@ import polaris.messages.outgoing.rooms.users.RoomUsersComposer;
 import roomscript.Ast.*;
 import roomscript.Values.Furni;
 import roomscript.Values.Npc;
+import roomscript.Values.Dict;
 import roomscript.Values.Player;
+import roomscript.Values.Sprite;
 import roomscript.Values.Tile;
 import roomscript.Values.Zone;
 
@@ -205,7 +207,14 @@ final class Engine {
         hud = "";
         roomVeil = null;
         roomMusic = null;
+        sprites.clear();
+        spriteVars.clear();
+        spriteSent.clear();
         plugin.broadcastOverlay(this);
+        try {
+            plugin.scheduler().execute(() -> plugin.store().flush(roomId));
+        } catch (RuntimeException ignored) {
+        }
         plugin.broadcastReset(this); // panneaux, voiles, sons et bannières de ce script disparaissent chez tout le monde
     }
 
@@ -444,7 +453,8 @@ final class Engine {
             }
             case ForEach f -> {
                 Object iter = eval(f.iter(), c);
-                if (!(iter instanceof List<?> l)) throw new ScriptError(f.line(), "« pour chaque » a besoin d'une liste, pas de " + typeName(iter));
+                if (iter instanceof Dict d) iter = keysOf(d); // pour chaque clé dans le dictionnaire
+                if (!(iter instanceof List<?> l)) throw new ScriptError(f.line(), "« pour chaque » a besoin d'une liste ou d'un dictionnaire, pas de " + typeName(iter));
                 try {
                     for (Object o : snapshot(l)) {
                         step(c, f.line());
@@ -517,7 +527,17 @@ final class Engine {
             case Get g -> setProp(eval(g.obj(), c), g.name(), value, g.line());
             case Index ix -> {
                 Object obj = eval(ix.obj(), c);
-                if (!(obj instanceof List<?> l)) throw new ScriptError(ix.line(), "[…] s'utilise sur une liste");
+                if (obj instanceof Dict d) {
+                    if (!d.put(text(eval(ix.idx(), c)), value)) throw new ScriptError(ix.line(), "dictionnaire plein (" + Dict.MAX + " clés)");
+                    return;
+                }
+                if (obj instanceof Player || obj instanceof Npc || obj instanceof Sprite) {
+                    String name = Lexer.fold(text(eval(ix.idx(), c)));
+                    if (!name.matches("[a-z_][a-z0-9_]{0,40}")) throw new ScriptError(ix.line(), "nom de variable « " + name + " » invalide");
+                    setProp(obj, name, value, ix.line());
+                    return;
+                }
+                if (!(obj instanceof List<?> l)) throw new ScriptError(ix.line(), "[…] s'utilise sur une liste ou un dictionnaire");
                 int i = index(l, eval(ix.idx(), c), ix.line());
                 @SuppressWarnings("unchecked")
                 List<Object> lo = (List<Object>) l;
@@ -549,6 +569,11 @@ final class Engine {
                 for (Expr item : l.items()) out.add(eval(item, c));
                 yield out;
             }
+            case DictLit d -> {
+                Dict out = new Dict();
+                for (int i = 0; i < d.keys().size(); i++) out.put(d.keys().get(i), eval(d.values().get(i), c));
+                yield out;
+            }
             case Bin b -> binary(b, c);
             case Un u -> u.op().equals("non") ? !truthy(eval(u.a(), c)) : -num(eval(u.a(), c), u.line());
             case Get g -> getProp(eval(g.obj(), c), g.name(), g.line());
@@ -559,7 +584,10 @@ final class Engine {
                     if (i < 1 || i > s.length()) yield null;
                     yield String.valueOf(s.charAt(i - 1));
                 }
-                if (!(obj instanceof List<?> l)) throw new ScriptError(ix.line(), "[…] s'utilise sur une liste, pas sur " + typeName(obj));
+                if (obj instanceof Dict d) yield d.get(text(eval(ix.idx(), c)));
+                if (obj instanceof Player || obj instanceof Npc || obj instanceof Sprite)
+                    yield getProp(obj, Lexer.fold(text(eval(ix.idx(), c))), ix.line()); // j["niveau"] = j.niveau
+                if (!(obj instanceof List<?> l)) throw new ScriptError(ix.line(), "[…] s'utilise sur une liste ou un dictionnaire, pas sur " + typeName(obj));
                 List<Object> snap = snapshot(l);
                 double d = num(eval(ix.idx(), c), ix.line());
                 int i = (int) d;
@@ -626,7 +654,21 @@ final class Engine {
         };
     }
 
+    static List<Object> keysOf(Dict d) {
+        List<Object> out = newList();
+        for (Object[] e : d.entries()) out.add(e[0]);
+        return out;
+    }
+
     private Object add(Object x, Object y, int line) {
+        if (x instanceof Dict dx) {
+            // {a: 1} + {b: 2} : un nouveau dictionnaire avec les deux (la droite gagne)
+            if (!(y instanceof Dict dy)) throw new ScriptError(line, "on ne peut ajouter qu'un dictionnaire à un dictionnaire");
+            Dict out = new Dict();
+            for (Object[] e : dx.entries()) out.put((String) e[0], e[1]);
+            for (Object[] e : dy.entries()) out.put((String) e[0], e[1]);
+            return out;
+        }
         if (x instanceof List<?> lx) {
             List<Object> out = newList();
             out.addAll(snapshot(lx));
@@ -643,6 +685,7 @@ final class Engine {
     /** item dans conteneur : élément d'une liste, morceau d'un texte, joueur sur une case / zone / un furni. */
     private boolean contains(Object container, Object item) {
         if (container == null) return false;
+        if (container instanceof Dict d) return d.has(text(item));
         if ((item instanceof Player || item instanceof Npc) && !(container instanceof String)) {
             if (container instanceof List<?> l) {
                 for (Object o : snapshot(l)) {
@@ -797,6 +840,12 @@ final class Engine {
                 if (name.equals("longueur") || name.equals("taille")) return (double) l.size();
                 throw new ScriptError(line, "une liste n'a que .longueur");
             }
+            case Dict d -> {
+                return d.get(name);
+            }
+            case Sprite sp -> {
+                return spriteProp(sp, name);
+            }
             case String s -> {
                 if (name.equals("longueur") || name.equals("taille")) return (double) s.length();
                 throw new ScriptError(line, "un texte n'a que .longueur");
@@ -807,6 +856,14 @@ final class Engine {
     }
 
     private void setProp(Object obj, String name, Object value, int line) {
+        if (obj instanceof Dict d) {
+            if (!d.put(name, value)) throw new ScriptError(line, "dictionnaire plein (" + Dict.MAX + " clés)");
+            return;
+        }
+        if (obj instanceof Sprite sp) {
+            setSpriteProp(sp, name, value, line);
+            return;
+        }
         if (obj instanceof Player p) {
             if (Set.of("nom", "id", "x", "y", "case", "present", "la").contains(name))
                 throw new ScriptError(line, "« " + name + " » d'un joueur ne se change pas (utilise tp pour le déplacer)");
@@ -899,6 +956,32 @@ final class Engine {
             uiCommand(cmd.name(), a, c, line);
             return;
         }
+        if ((cmd.name().equals("deplacer") || cmd.name().equals("supprimer")) && !a.isEmpty() && allSprites(a.get(0))) {
+            spriteCommand(cmd.name(), a, line);
+            return;
+        }
+        if (cmd.name().equals("marcher_au_clic")) {
+            List<Object> ts = optTargets(a, 1);
+            if (a.isEmpty()) throw new ScriptError(line, "marcher_au_clic vrai|faux  ou  marcher_au_clic j, vrai|faux");
+            boolean on = truthy(a.get(0));
+            if (ts == null) {
+                walkBlockedAll = !on;
+                walkBlocked.clear();
+                walkAllowed.clear();
+            } else {
+                for (Object t : ts) {
+                    if (!(t instanceof Player p)) continue;
+                    if (on) {
+                        walkBlocked.remove(p.id());
+                        walkAllowed.add(p.id());
+                    } else {
+                        walkAllowed.remove(p.id());
+                        walkBlocked.add(p.id());
+                    }
+                }
+            }
+            return;
+        }
         if (room == null) {
             testCommand(cmd.name(), a, line);
             return;
@@ -979,6 +1062,10 @@ final class Engine {
                 if (a.isEmpty()) throw new ScriptError(line, "supprimer : quel bot ou furni posé ?");
                 for (Object o : flatten(a.get(0))) {
                     if (o == null) continue;
+                    if (o instanceof Sprite sp) {
+                        removeSprite(sp.id());
+                        continue;
+                    }
                     if (o instanceof Furni f) {
                         UserItem it = placed.remove(f.id());
                         if (it == null) throw new ScriptError(line, "supprimer : seuls les furnis posés par le script (poser) se suppriment");
@@ -1089,6 +1176,358 @@ final class Engine {
         }
     }
 
+
+    // --- sprites : des images que le client dessine sur les cases --------------------------------------
+    static final int MAX_SPRITES = 500;
+    private static final AtomicInteger NEXT_SPRITE = new AtomicInteger(1);
+
+    static final class Spr {
+        final int id;
+        volatile JsonObject img;
+        volatile String emoji;
+        volatile Object imageValue;
+        volatile double size = 1, h, z, dur;
+        volatile int x, y;
+        volatile boolean visible = true, click;
+        volatile Set<Integer> pour;
+        volatile Object pourValue;
+
+        Spr(int id) {
+            this.id = id;
+        }
+    }
+
+    private final ConcurrentHashMap<Integer, Spr> sprites = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Integer, ConcurrentHashMap<String, Object>> spriteVars = new ConcurrentHashMap<>();
+    private final Set<Integer> spriteDirty = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> spriteGone = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean spriteFlushQueued = new AtomicBoolean();
+    /** joueur → les sprites qu'il a reçus (un sprite caché à un joueur ne lui est jamais envoyé) */
+    private final ConcurrentHashMap<Integer, Set<Integer>> spriteSent = new ConcurrentHashMap<>();
+    private final Object spriteLock = new Object();
+
+    private static boolean allSprites(Object o) {
+        if (o instanceof Sprite) return true;
+        if (o instanceof List<?> l) {
+            List<Object> s = snapshot(l);
+            return !s.isEmpty() && s.stream().allMatch(x -> x instanceof Sprite);
+        }
+        return false;
+    }
+
+    private void setSpriteImage(Spr s, Object image, int line) {
+        JsonObject ref = mediaRef("img", image, line);
+        String e = ref == null ? clipTo(text(image).trim(), 16) : null;
+        if (ref == null && e.isEmpty()) throw new ScriptError(line, "sprite : quelle image ? (\"img:nom\", un emoji comme \"🌲\", ou https://…)");
+        s.img = ref;
+        s.emoji = e;
+        s.imageValue = image;
+    }
+
+    private double tileZ(int x, int y) {
+        if (room == null) return 0;
+        RoomTile rt = room.getLayout().getTile((short) x, (short) y);
+        return rt == null ? 0 : room.getTopHeightAt(x, y);
+    }
+
+    Sprite spawnSprite(Object image, Tile t, double size, int line) {
+        if (t == null) throw new ScriptError(line, "sprite : sur quelle case ?");
+        if (sprites.size() >= MAX_SPRITES) throw new ScriptError(line, "trop de sprites (" + MAX_SPRITES + " au plus) : supprime ceux qui ne servent plus");
+        Spr s = new Spr(NEXT_SPRITE.getAndIncrement());
+        setSpriteImage(s, image, line);
+        s.size = clamp(size, 0.2, 4);
+        s.x = t.x();
+        s.y = t.y();
+        s.z = tileZ(t.x(), t.y());
+        sprites.put(s.id, s);
+        spriteChanged(s.id);
+        return new Sprite(s.id);
+    }
+
+    List<Object> spriteList() {
+        List<Integer> ids = new ArrayList<>(sprites.keySet());
+        Collections.sort(ids);
+        List<Object> out = newList();
+        for (int id : ids) out.add(new Sprite(id));
+        return out;
+    }
+
+    private Object spriteProp(Sprite sp, String name) {
+        Spr s = sprites.get(sp.id());
+        switch (name) {
+            case "id" -> {
+                return (double) sp.id();
+            }
+            case "present", "existe", "la" -> {
+                return s != null;
+            }
+            default -> {}
+        }
+        if (s == null) {
+            Map<String, Object> vars = spriteVars.get(sp.id());
+            Object v = vars == null ? null : vars.get(name);
+            return v == NIL ? null : v;
+        }
+        return switch (name) {
+            case "x" -> (double) s.x;
+            case "y" -> (double) s.y;
+            case "case" -> new Tile(s.x, s.y);
+            case "image" -> s.imageValue;
+            case "taille" -> s.size;
+            case "hauteur" -> s.h;
+            case "visible" -> s.visible;
+            case "cliquable" -> s.click;
+            case "pour" -> s.pourValue;
+            default -> {
+                Map<String, Object> vars = spriteVars.get(sp.id());
+                Object v = vars == null ? null : vars.get(name);
+                yield v == NIL ? null : v;
+            }
+        };
+    }
+
+    private void setSpriteProp(Sprite sp, String name, Object value, int line) {
+        if (Set.of("id", "x", "y", "case", "present", "existe", "la").contains(name))
+            throw new ScriptError(line, "« " + name + " » d'un sprite ne se change pas (pour le bouger : deplacer s, case(x, y))");
+        Spr s = sprites.get(sp.id());
+        if (Set.of("image", "taille", "hauteur", "visible", "cliquable", "pour").contains(name)) {
+            if (s == null) throw new ScriptError(line, "ce sprite a été supprimé");
+            switch (name) {
+                case "image" -> setSpriteImage(s, value, line);
+                case "taille" -> s.size = clamp(num(value, line), 0.2, 4);
+                case "hauteur" -> s.h = clamp(num(value, line), -5, 20);
+                case "visible" -> s.visible = truthy(value);
+                case "cliquable" -> s.click = truthy(value);
+                default -> {
+                    if (value == null) {
+                        s.pour = null;
+                    } else {
+                        Set<Integer> ids = new HashSet<>();
+                        for (Object o : flatten(value)) {
+                            if (!(o instanceof Player p)) throw new ScriptError(line, "s.pour : un joueur ou une liste de joueurs (rien : tout le monde)");
+                            ids.add(p.id());
+                        }
+                        s.pour = Collections.unmodifiableSet(ids);
+                    }
+                    s.pourValue = value;
+                }
+            }
+            s.dur = 0;
+            spriteChanged(s.id);
+            return;
+        }
+        spriteVars.computeIfAbsent(sp.id(), k -> new ConcurrentHashMap<>()).put(name, value == null ? NIL : value);
+    }
+
+    private void removeSprite(int id) {
+        if (sprites.remove(id) == null) return;
+        spriteVars.remove(id);
+        spriteGone.add(id);
+        boolean had = bars.remove("b:-1:" + id) != null;
+        had |= bars.remove("l:-1:" + id) != null;
+        if (had) overlayChanged();
+        spriteChanged(id);
+    }
+
+    private void spriteCommand(String name, List<Object> a, int line) {
+        if (name.equals("supprimer")) {
+            for (Object o : flatten(a.get(0))) if (o instanceof Sprite sp) removeSprite(sp.id());
+            return;
+        }
+        // deplacer s, case(x, y) [, secondes]  ou  deplacer s, x, y [, secondes]
+        if (a.size() < 2) throw new ScriptError(line, "deplacer s, case(x, y) [, secondes]");
+        Tile t;
+        double dur;
+        if (a.get(1) instanceof Double && a.size() >= 3) {
+            t = new Tile((int) num(a.get(1), line), (int) num(a.get(2), line));
+            dur = a.size() > 3 ? num(a.get(3), line) : 0.25;
+        } else {
+            t = tileOf(a.get(1), line);
+            dur = a.size() > 2 ? num(a.get(2), line) : 0.25;
+        }
+        if (t == null) return;
+        for (Object o : flatten(a.get(0))) {
+            if (!(o instanceof Sprite sp)) continue;
+            Spr s = sprites.get(sp.id());
+            if (s == null) continue;
+            s.x = t.x();
+            s.y = t.y();
+            s.z = tileZ(t.x(), t.y());
+            s.dur = clamp(dur, 0, 30);
+            spriteChanged(s.id);
+        }
+    }
+
+    private void spriteChanged(int id) {
+        if (room == null) return;
+        spriteDirty.add(id);
+        if (spriteFlushQueued.compareAndSet(false, true)) {
+            plugin.scheduler().schedule(() -> {
+                spriteFlushQueued.set(false);
+                try {
+                    flushSprites();
+                } catch (RuntimeException e) {
+                    plugin.log(roomId, "warn", "sprites : " + e);
+                }
+            }, 50, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private static boolean visibleTo(Spr s, int uid) {
+        Set<Integer> p = s.pour;
+        return s.visible && (p == null || p.contains(uid));
+    }
+
+    private static JsonObject spriteJson(Spr s, boolean withMove) {
+        JsonObject j = new JsonObject();
+        j.addProperty("i", s.id);
+        j.addProperty("x", s.x);
+        j.addProperty("y", s.y);
+        j.addProperty("z", s.z + s.h);
+        j.addProperty("s", s.size);
+        if (s.img != null) j.add("img", s.img);
+        else j.addProperty("e", s.emoji);
+        if (s.click) j.addProperty("c", 1);
+        if (withMove && s.dur > 0) j.addProperty("d", s.dur);
+        return j;
+    }
+
+    private void sendSprites(User u, JsonArray up, JsonArray del, boolean reset) {
+        // en plusieurs messages si besoin (16 000 caractères par message)
+        JsonArray part = new JsonArray();
+        int len = 0;
+        boolean first = true;
+        List<JsonArray> parts = new ArrayList<>();
+        for (var e : up) {
+            String s = e.toString();
+            if (len + s.length() > 12_000 && part.size() > 0) {
+                parts.add(part);
+                part = new JsonArray();
+                len = 0;
+            }
+            part.add(e);
+            len += s.length() + 1;
+        }
+        if (part.size() > 0 || parts.isEmpty()) parts.add(part);
+        for (JsonArray p : parts) {
+            JsonObject o = new JsonObject();
+            o.addProperty("t", "spr");
+            o.addProperty("room", roomId);
+            if (first && reset) o.addProperty("reset", true);
+            if (first && del != null && del.size() > 0) o.add("del", del);
+            o.add("up", p);
+            first = false;
+            plugin.sendRaw(u, o.toString());
+        }
+    }
+
+    private void flushSprites() {
+        synchronized (spriteLock) {
+            List<Integer> dirty = new ArrayList<>(spriteDirty);
+            spriteDirty.removeAll(dirty);
+            List<Integer> gone = new ArrayList<>(spriteGone);
+            spriteGone.removeAll(gone);
+            if (dirty.isEmpty() && gone.isEmpty()) return;
+            for (User u : room.getCurrentUsers().values()) {
+                int uid = u.getUserInfo().getId();
+                Set<Integer> sent = spriteSent.get(uid);
+                if (sent == null) {
+                    spriteSnapshot(u); // première fois : l'état complet
+                    continue;
+                }
+                JsonArray up = new JsonArray(), del = new JsonArray();
+                for (int id : dirty) {
+                    Spr s = sprites.get(id);
+                    if (s != null && visibleTo(s, uid)) {
+                        up.add(spriteJson(s, true));
+                        sent.add(id);
+                    } else if (sent.remove(id)) {
+                        del.add(id);
+                    }
+                }
+                for (int id : gone) if (sent.remove(id)) del.add(id);
+                if (up.size() > 0 || del.size() > 0) sendSprites(u, up, del, false);
+            }
+        }
+    }
+
+    /** L'état complet des sprites pour un joueur qui arrive (ou au lancement du script). */
+    void spriteSnapshot(User u) {
+        if (room == null) return;
+        synchronized (spriteLock) {
+            int uid = u.getUserInfo().getId();
+            Set<Integer> sent = ConcurrentHashMap.newKeySet();
+            JsonArray up = new JsonArray();
+            for (Spr s : sprites.values()) {
+                if (!visibleTo(s, uid)) continue;
+                up.add(spriteJson(s, false));
+                sent.add(s.id);
+            }
+            spriteSent.put(uid, sent);
+            sendSprites(u, up, null, true);
+        }
+    }
+
+    void forgetPlayer(int uid) {
+        spriteSent.remove(uid);
+        lastTileClick.remove(uid);
+        lastSpriteClick.remove(uid);
+    }
+
+    private final ConcurrentHashMap<Integer, Long> lastSpriteClick = new ConcurrentHashMap<>();
+
+    /** Un clic sur un sprite cliquable que ce joueur voit. */
+    void onClickSprite(User u, int id) {
+        int uid = u.getUserInfo().getId();
+        long now = System.currentTimeMillis();
+        Long last = lastSpriteClick.get(uid);
+        if (last != null && now - last < 100) return;
+        lastSpriteClick.put(uid, now);
+        Spr s = sprites.get(id);
+        if (s == null || !s.click || !visibleTo(s, uid) || !hasHandler(Kind.CLIQUE)) return;
+        Sprite target = new Sprite(id);
+        fire(Kind.CLIQUE, u, Map.of("cible", target), (h, c) -> matchesUnit(eval(h.arg(), c), target) ? target : null);
+    }
+
+    // --- clic sur une case du sol ------------------------------------------------------------------------
+    private volatile boolean walkBlockedAll;
+    private final Set<Integer> walkBlocked = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> walkAllowed = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<Integer, Long> lastTileClick = new ConcurrentHashMap<>();
+
+    /** Un joueur clique sur une case (le client demande d'y marcher) ; true : on l'empêche de marcher. */
+    boolean onClickTile(User u, int x, int y) {
+        if (!running) return false;
+        int uid = u.getUserInfo().getId();
+        boolean block = !walkAllowed.contains(uid) && (walkBlockedAll || walkBlocked.contains(uid));
+        if (x < 0 || y < 0 || x > 255 || y > 255 || room.getLayout().getTile((short) x, (short) y) == null) return block;
+        if (!hasHandler(Kind.CLIQUE_CASE)) return block;
+        long now = System.currentTimeMillis();
+        Long last = lastTileClick.get(uid);
+        if (last != null && now - last < 80) return block;
+        lastTileClick.put(uid, now);
+        fire(Kind.CLIQUE_CASE, u, Map.of("cible", new Tile(x, y)), null);
+        return block;
+    }
+
+    // --- données gardées (sauver / charger / classement) -------------------------------------------------
+    private final Store testStore = new Store(null);
+
+    private Store store() {
+        return room == null || plugin == null ? testStore : plugin.store();
+    }
+
+    void save(Player p, String k, Object v, int line) {
+        store().save(roomId, p == null ? 0 : p.id(), p == null ? null : p.name(), k, v, line);
+    }
+
+    Object load(Player p, String k, int line) {
+        return store().load(roomId, p == null ? 0 : p.id(), k, line);
+    }
+
+    List<Object> ranking(String k, int n, boolean asc, int line) {
+        return store().ranking(roomId, k, n, asc, line);
+    }
 
     // --- interface : panneaux, voile, flash, secousse, bannière, son, musique -------------------------
     /** Les joueurs visés si le premier argument en est un (ou une liste) ; null : toute la room. */
@@ -1426,6 +1865,7 @@ final class Engine {
     /** « catégorie:id » de l'objet affiché au-dessus duquel on met une barre. */
     private String barKey(Object o, int line) {
         if (o instanceof Furni f) return "10:" + f.id();
+        if (o instanceof Sprite sp) return sprites.containsKey(sp.id()) ? "-1:" + sp.id() : null;
         if (o instanceof Player || o instanceof Npc) {
             RoomUnit unit = unitOf(o);
             return unit == null ? null : "100:" + unit.getId();
@@ -1727,6 +2167,7 @@ final class Engine {
         if (v instanceof Double d) return d != 0;
         if (v instanceof String s) return !s.isEmpty();
         if (v instanceof List<?> l) return !l.isEmpty();
+        if (v instanceof Dict d) return d.size() > 0;
         return true;
     }
 
@@ -1781,6 +2222,19 @@ final class Engine {
             case Furni f -> "furni " + f.id();
             case Tile t -> "(" + t.x() + ", " + t.y() + ")";
             case Zone z -> "zone(" + z.x1() + ", " + z.y1() + ", " + z.x2() + ", " + z.y2() + ")";
+            case Sprite sp -> "sprite " + sp.id();
+            case Dict d -> {
+                StringBuilder sb = new StringBuilder("{");
+                for (Object[] e : d.entries()) {
+                    if (sb.length() > 1) sb.append(", ");
+                    if (sb.length() > 2000) {
+                        sb.append("…");
+                        break;
+                    }
+                    sb.append(e[0]).append(": ").append(e[1] instanceof String s ? "\"" + s + "\"" : (e[1] == null ? "rien" : text(e[1])));
+                }
+                yield sb.append("}").toString();
+            }
             case List<?> l -> {
                 StringBuilder sb = new StringBuilder("[");
                 for (Object o : snapshot(l)) {
@@ -1814,6 +2268,9 @@ final class Engine {
             case Tile t -> "une case";
             case Zone z -> "une zone";
             case List<?> l -> "une liste";
+            case Dict d -> "un dictionnaire";
+            case Sprite sp -> "un sprite";
+            case Values.Ui u -> "un élément de panneau";
             default -> "une valeur";
         };
     }
