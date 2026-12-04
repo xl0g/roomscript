@@ -50,7 +50,8 @@ pioche = []
 defausse = []                  // la dernière carte est celle du dessus
 couleur = "R"                  // la couleur à jouer (change avec un joker)
 actions = []                   // [joueur, action] déposées par les fenêtres et le chat
-table = []                     // les dalles de la table
+table = []                     // les 8 dalles de la table, autour du centre (le centre reste libre pour la carte)
+refus_signale = faux
 montre = rien                  // le furni qui montre la carte du dessus
 maisons = []                   // [furni, case d'origine] pour ranger les furnis après la partie
 dit_uno = rien
@@ -187,8 +188,15 @@ fonction ranger_furnis()
 fin
 
 fonction preparer_table()
-  // la table : 3 x 3 dalles qui prennent la couleur à jouer
-  table = remplir(zone(CENTRE.x - 1, CENTRE.y - 1, CENTRE.x + 1, CENTRE.y + 1), "bb_patch1", 1)
+  // la table : 8 dalles autour du centre, qui prennent la couleur à jouer. Le centre reste nu : l'hôtel refuse
+  // souvent de poser ou déplacer un furni sur une dalle Banzai, et c'est là que va la carte du dessus.
+  table = []
+  pour y de CENTRE.y - 1 a CENTRE.y + 1
+    pour x de CENTRE.x - 1 a CENTRE.x + 1
+      si x != CENTRE.x ou y != CENTRE.y alors ajouter(table, poser("bb_patch1", case(x, y)))
+    fin
+  fin
+  etat table, 1
   maisons = []
   pour chaque f dans FURNIS_CARTES
     pour chaque it dans furnis(f[1])
@@ -213,15 +221,24 @@ fonction montrer_table()
       fin
       etiquette montre, rien
     fin
-    si f != rien alors deplacer f, CENTRE
+    si f != rien alors
+      deplacer f, CENTRE
+      si f.case != CENTRE alors
+        // refusé (la raison est dans la console) : on montre la carte par son nom au-dessus de la table
+        si non refus_signale alors log "la carte {nom} n'a pas pu aller au centre de la table {CENTRE} : vérifie que la case est libre"
+        refus_signale = vrai
+        f = rien
+      fin
+    fin
     montre = f
   fin
   local texte_carte = nom_carte(c)
   si est_joker(c) alors texte_carte = texte_carte + " → " + NOMS_COUL[position(COULEURS, couleur)]
   si montre != rien alors
+    etiquette table[2], rien
     etiquette montre, texte_carte, TEXTE_COUL[position(COULEURS, couleur)]
   sinon
-    etiquette table[5], texte_carte, TEXTE_COUL[position(COULEURS, couleur)]
+    etiquette table[2], texte_carte, TEXTE_COUL[position(COULEURS, couleur)]
   fin
   local dos = furnis(FURNI_DOS)[1]
   si dos != rien alors
@@ -502,7 +519,7 @@ fonction revenir_au_lobby()
   ranger_furnis()
   montre = rien
   etat table, 1
-  etiquette table[5], rien
+  etiquette table, rien
   phase = "lobby"
   inscrits = []
   ordre = []
