@@ -125,9 +125,21 @@ def bombes():
     return g
 
 
+def rpg():
+    # village x 1-13 y 2-21 (porte (0, 12)), pont y 11-13, forêt x 16-30 y 8-22, couloir x 27-28 y 7, grotte x 25-30 y 1-6
+    g = [["x"] * 32 for _ in range(24)]
+    rect(g, 1, 2, 13, 21)
+    g[12][0] = "0"
+    rect(g, 14, 11, 15, 13)
+    rect(g, 16, 8, 30, 22)
+    rect(g, 27, 7, 28, 7)
+    rect(g, 25, 1, 30, 6)
+    return g
+
+
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
          "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema,
-         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes}
+         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes, "rpg": rpg}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
