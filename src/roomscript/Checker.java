@@ -20,6 +20,8 @@ final class Checker {
         }
     }
 
+    /** Les propriétés des joueurs et des bots qu'un script ne peut pas changer. */
+    static final Set<String> RESERVEES = Set.of("nom", "id", "x", "y", "case", "present", "la", "vivant", "bouge");
     static final Set<String> SPECIALS = Set.of("moi", "furni", "message", "cible", "touche", "choix", "choix_texte",
             "menu_id", "joueurs");
     private static final Map<String, Integer> MIN_ARGS = Map.ofEntries(Map.entry("dire", 1), Map.entry("annoncer", 1),
@@ -102,6 +104,9 @@ final class Checker {
     private void stmt(Stmt s, Kind ctx) {
         switch (s) {
             case Assign a -> {
+                if (a.target() instanceof Get g && RESERVEES.contains(g.name()))
+                    out.add(new Diag(a.line(), true, "« ." + g.name() + " » est une propriété intégrée des joueurs et des bots : "
+                            + "elle ne se change pas. Utilise un autre nom (par ex. « ." + g.name() + "_jeu »)."));
                 if (!(a.target() instanceof Var)) expr(a.target(), ctx);
                 expr(a.value(), ctx);
             }

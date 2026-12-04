@@ -321,7 +321,7 @@ fin
 
 // ============================== bombes, flammes, bonus ==============================
 fonction poser_bombe(c)
-  si c.vivant != vrai alors retour faux
+  si c.en_vie != vrai alors retour faux
   local i = case_de(c)
   si i = 0 ou bombe_en(i) != rien alors retour faux
   local posees = 0
@@ -401,7 +401,7 @@ fonction eliminer(c)
     si c.est_bot != vrai alors dire c, "🛡 Ton bouclier t'a sauvé !"
     retour rien
   fin
-  c.vivant = faux
+  c.en_vie = faux
   annoncer "💥 {c.nom} est éliminé !"
   etiquette c, rien
   si c.est_bot = vrai alors
@@ -414,7 +414,7 @@ fin
 fonction vivants()
   local out = []
   pour chaque c dans combattants
-    si c.vivant = vrai alors ajouter(out, c)
+    si c.en_vie = vrai alors ajouter(out, c)
   fin
   retour out
 fin
@@ -486,7 +486,7 @@ fonction inscrire(j)
 fin
 
 fonction preparer_combattant(c, est_bot)
-  c.vivant = vrai
+  c.en_vie = vrai
   c.portee = 2
   c.max_bombes = 1
   c.bouclier = faux
@@ -545,11 +545,11 @@ fonction boucle()
     // les combattants
     pour chaque c dans vivants()
       si c.est_bot != vrai et non c.present alors
-        c.vivant = faux
+        c.en_vie = faux
         annoncer "{c.nom} a quitté l'arène."
       sinon
         si dans_flammes(c) alors eliminer(c)
-        si c.vivant = vrai alors ramasser(c)
+        si c.en_vie = vrai alors ramasser(c)
       fin
     fin
     si t >= prochain_bots alors
@@ -573,7 +573,7 @@ fonction afficher_hud()
   local t = ""
   pour chaque c dans combattants
     si t != "" alors t = t + "   "
-    si c.vivant = vrai alors
+    si c.en_vie = vrai alors
       local s = ""
       si c.bouclier = vrai alors s = " 🛡"
       t = t + "{c.nom} (🔥{c.portee} 💣{c.max_bombes}{s})"
@@ -601,7 +601,7 @@ fin
 
 fonction nettoyer()
   pour chaque c dans combattants
-    si c.est_bot = vrai et c.vivant = vrai alors supprimer c
+    si c.est_bot = vrai et c.en_vie = vrai alors supprimer c
     si c.est_bot != vrai alors
       etiquette c, rien
       si c.present et case_de(c) != 0 alors tp c, HALL

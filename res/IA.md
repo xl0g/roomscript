@@ -78,6 +78,8 @@ s'arrête : un jeu reconstruit son plateau dans `au demarrage`. 1000 furnis pos�
 Bots : `z = creer_bot("Nom", "look", case)` (look Habbo, ex. `"hd-180-1361.ch-215-1218.lg-275-110.sh-290-110"`),
 `bots()` ; propriétés `z.x z.y z.case z.bouge z.vivant z.nom` + variables libres. Supprimés à l'arrêt du script. 60 max.
 Joueur : `.nom .x .y .case .present` + variables libres. Furni : `.x .y .z .rot .type .etat .case`.
+**Ces noms sont réservés** (lecture seule) : `nom id x y case present la vivant bouge` — pour tes propres
+variables de joueur ou de bot, choisis d'autres noms (`moi.en_vie`, pas `moi.vivant`).
 
 ### Plan, coordonnées, couleurs
 - x vers la droite du plan (à l'écran : vers le bas-droite), y vers le bas du plan (à l'écran : vers le bas-gauche).
