@@ -28,6 +28,7 @@ assez). Si une couleur s'affiche mal sur ton hôtel, change les nombres de coule
 | 🧭 Labyrinthe 3D | [`labyrinthe_3d.rs`](labyrinthe_3d.rs) | [`labyrinthe_3d.txt`](../maps/labyrinthe_3d.txt) | vraie vue 3D à la première personne (raycaster) sur un écran tourné de 560 dalles + mini-carte ; dalle « ▶ 3D », ↑ ↓ avancer, ← → tourner | 1 |
 | 🕯 Ombres 3D | [`ombres_3d.rs`](ombres_3d.rs) | [`labyrinthe_3d.txt`](../maps/labyrinthe_3d.txt) | jeu de tir 3D : Ombres qui te poursuivent, Espace pour tirer, soin, munitions, clé et porte, 2 niveaux ; dalle « ▶ Ombres » | 1 |
 | 💣 Bataille de bombes | [`bombes.rs`](bombes.rs) | [`bombes.txt`](../maps/bombes.txt) | `!bombe` pour s'inscrire, `!start` ; vrais avatars, Espace pour poser une bombe, caisses et bonus ; bots IA qui esquivent | 1-4 (+ bots) |
+| 🎆 La démo | [`demo.rs`](demo.rs) | [`labyrinthe_3d.txt`](../maps/labyrinthe_3d.txt) | spectacle calculé en direct sur l'écran droit : étoiles, cube 3D, tunnel, feu, plasma, rotozoom, texte ondulant + vumètre ; `!demo` relance | — |
 | 💡 Panneau défilant | [`panneau.rs`](panneau.rs) | [`panneau.txt`](../maps/panneau.txt) | messages en lettres pixel ; `!texte ton message`, `!vitesse 1-3` | — |
 
 Les jeux avec des commandes d'organisateur (`!start`, `!reset`…) ont une liste `ADMINS = ["…"]` en haut du script :
