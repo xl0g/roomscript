@@ -102,7 +102,7 @@ fonction colonnes(t)
 fin
 
 // une image : les colonnes o+1 … o+L du message, centrées en hauteur, et le cadre qui scintille
-fonction image(cols, o)
+fonction image_texte(cols, o)
   local haut = plancher((H - 5) / 2) + 1
   pour x de 1 a L
     local k = o + x
@@ -125,7 +125,7 @@ fin
 fonction defiler_message(t)
   local cols = colonnes(nettoyer(t))
   pour o de -L a longueur(cols)
-    image(cols, o)
+    image_texte(cols, o)
     attendre VITESSES[vitesse]
   fin
 fin
@@ -200,10 +200,10 @@ test "colonnes et image"
   local cols = colonnes("AB")
   verifier longueur(cols) = 8, "4 colonnes par lettre"
   verifier cols[1][1] = 0 et cols[2][1] != 0, "le haut du A : .#."
-  image(cols, 0)
+  image_texte(cols, 0)
   verifier vu[(2 - 1) * L + 2] != FOND, "le haut du A est allumé (rangée 2, colonne 2)"
   verifier vu[(2 - 1) * L + 1] = FOND, "à côté, c'est éteint"
-  image(cols, -L)
+  image_texte(cols, -L)
   local vide = vrai
   pour y de 2 a 6
     pour x de 1 a L

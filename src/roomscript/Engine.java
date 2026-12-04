@@ -1,5 +1,7 @@
 package roomscript;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -84,6 +86,11 @@ final class Engine {
     Player testPlayer;
     static final int MAX_PLACED = 1000;
     volatile String hud = "";
+    /** Le voile et la musique de toute la room (envoyés aussi aux joueurs qui arrivent) ; null : aucun. */
+    volatile JsonObject roomVeil, roomMusic;
+    /** Les images et sons par adresse que ce script affiche : seuls ceux-là peuvent être demandés par les joueurs. */
+    final Set<String> mediaKeys = ConcurrentHashMap.newKeySet();
+    static final Set<String> UI_COMMANDS = Set.of("panneau", "voile", "flash", "secouer", "banniere", "son", "musique");
     private final AtomicBoolean overlayDirty = new AtomicBoolean();
     private final AtomicInteger tasks = new AtomicInteger();
     private volatile boolean running = true;
@@ -196,7 +203,10 @@ final class Engine {
         placed.clear();
         bars.clear();
         hud = "";
+        roomVeil = null;
+        roomMusic = null;
         plugin.broadcastOverlay(this);
+        plugin.broadcastReset(this); // panneaux, voiles, sons et bannières de ce script disparaissent chez tout le monde
     }
 
     /** Lance un gestionnaire dans son propre fil (virtuel) ; false s'il y en a déjà trop. */
@@ -664,6 +674,7 @@ final class Engine {
 
     /** L'avatar d'un joueur ou d'un bot du script (null s'il n'est plus là). */
     RoomUnit unitOf(Object o) {
+        if (room == null) return null; // mode test
         if (o instanceof Player p) {
             User u = room.getUser(p.id());
             return u == null ? null : u.getRoomUnit();
@@ -687,16 +698,19 @@ final class Engine {
                         return (double) p.id();
                     }
                     case "x", "y" -> {
+                        if (room == null) return null; // mode test : pas d'avatar
                         User u = room.getUser(p.id());
                         if (u == null || u.getRoomUnit() == null) return null;
                         return (double) (name.equals("x") ? u.getRoomUnit().getX() : u.getRoomUnit().getY());
                     }
                     case "case" -> {
+                        if (room == null) return null;
                         User u = room.getUser(p.id());
                         if (u == null || u.getRoomUnit() == null) return null;
                         return new Tile(u.getRoomUnit().getX(), u.getRoomUnit().getY());
                     }
                     case "present", "la" -> {
+                        if (room == null) return true; // mode test : le testeur est là
                         return room.getUser(p.id()) != null;
                     }
                     default -> {
@@ -879,6 +893,10 @@ final class Engine {
                 if (room == null) testFailures.add(msg);
                 else plugin.log(roomId, "warn", "vérification ratée, " + msg);
             }
+            return;
+        }
+        if (UI_COMMANDS.contains(cmd.name())) {
+            uiCommand(cmd.name(), a, c, line);
             return;
         }
         if (room == null) {
@@ -1071,6 +1089,318 @@ final class Engine {
         }
     }
 
+
+    // --- interface : panneaux, voile, flash, secousse, bannière, son, musique -------------------------
+    /** Les joueurs visés si le premier argument en est un (ou une liste) ; null : toute la room. */
+    private List<Object> optTargets(List<Object> a, int restMin) {
+        if (a.size() > restMin && !a.isEmpty()) {
+            Object first = a.get(0);
+            if (first instanceof Player || first instanceof Npc) {
+                a.remove(0);
+                return List.of(first);
+            }
+            if (first instanceof List<?> l && snapshot(l).stream().allMatch(o -> o instanceof Player || o instanceof Npc)) {
+                a.remove(0);
+                return snapshot(l);
+            }
+        }
+        return null;
+    }
+
+    static String color(Object v) {
+        if (v == null) return null;
+        String s = text(v).trim();
+        return s.matches("#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}") ? s : null;
+    }
+
+    private static String clipTo(String s, int n) {
+        return s.length() > n ? s.substring(0, n) : s;
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
+    }
+
+    /** Le look d'un joueur ou d'un bot (pour avatar(…)). */
+    String lookOf(Object o, int line) {
+        if (o instanceof Player p) {
+            if (room == null) return "hd-180-1";
+            User u = room.getUser(p.id());
+            return u == null ? "" : u.getUserInfo().getLook();
+        }
+        if (o instanceof Npc n) {
+            Bot b = bots.get(n.id());
+            return b == null ? (room == null ? "hd-180-1" : "") : b.getFigure();
+        }
+        if (o instanceof String s) return s;
+        throw new ScriptError(line, "avatar : un joueur, un bot ou un look (\"hd-180-1.ch-215-110…\"), pas " + typeName(o));
+    }
+
+    /** existe_media("img:nom") : l'image ou le son est-il dans la bibliothèque ? */
+    boolean mediaExists(String ref) {
+        if (plugin == null || plugin.media() == null) return false;
+        return plugin.media().meta(ref.trim().toLowerCase(Locale.ROOT)) != null;
+    }
+
+    /** Une image ou un son pour le client : {m: clé, h: empreinte} ; null si ce n'est pas un média (du texte, un emoji). */
+    JsonObject mediaRef(String kind, Object v, int line) {
+        if (v == null) return null;
+        String s = text(v).trim();
+        String low = s.toLowerCase(Locale.ROOT);
+        String what = kind.equals("img") ? "image" : "son";
+        String other = kind.equals("img") ? "son:" : "img:";
+        if (low.startsWith(other)) throw new ScriptError(line, "« " + s + " » n'est pas " + (kind.equals("img") ? "une image" : "un son"));
+        JsonObject o = new JsonObject();
+        if (low.startsWith(kind + ":")) {
+            if (!Media.NAME.matcher(low.substring(4)).matches())
+                throw new ScriptError(line, what + " « " + s + " » : nom invalide (lettres, chiffres et _)");
+            o.addProperty("m", low);
+            if (plugin == null || plugin.media() == null) return o; // mode test
+            Media.Meta m = plugin.media().meta(low);
+            if (m == null)
+                throw new ScriptError(line, what + " « " + low + " » introuvable dans la bibliothèque (« :script media » pour la liste)");
+            o.addProperty("h", m.hash());
+            return o;
+        }
+        if (low.startsWith("https://") || low.startsWith("http://")) {
+            if (owner != null && !plugin.policy().rankAllows(owner.rank(), Policy.MEDIA_PERMISSION))
+                throw new ScriptError(line, "les " + what + "s par adresse sont réservé(e)s aux rangs qui ont la permission "
+                        + Policy.MEDIA_PERMISSION + " : utilise la bibliothèque (« " + kind + ":nom », « :script media » pour la liste)");
+            String why = Media.checkUrl(s);
+            if (why != null) throw new ScriptError(line, what + " « " + clipTo(s, 80) + " » : " + why);
+            String key = Media.urlKey(kind, s);
+            o.addProperty("m", key);
+            if (plugin == null || plugin.media() == null || room == null) return o;
+            mediaKeys.add(key);
+            plugin.media().remember(key, s);
+            Media.Meta m = plugin.media().meta(key);
+            if (m != null) o.addProperty("h", m.hash());
+            else plugin.media().prefetch(key, kind, s, err -> plugin.log(roomId, "err", what + " " + clipTo(s, 80) + " : " + err));
+            return o;
+        }
+        if (kind.equals("son")) throw new ScriptError(line, "son : « son:nom » (bibliothèque) ou une adresse https://…");
+        return null;
+    }
+
+    private static final Set<String> SIZES = Set.of("petit", "normal", "grand", "titre");
+
+    private JsonObject uiItem(Object o, int depth, int[] count, int line) {
+        if (o == null) return null;
+        if (++count[1] > 80) throw new ScriptError(line, "panneau : 80 éléments au plus");
+        if (depth > 4) throw new ScriptError(line, "panneau : trop d'éléments les uns dans les autres");
+        JsonObject j = new JsonObject();
+        if (o instanceof List<?> l) {
+            j.addProperty("k", "rangee");
+            j.add("items", uiItems(snapshot(l), depth + 1, count, line));
+            return j;
+        }
+        if (!(o instanceof Values.Ui u)) {
+            j.addProperty("k", "ligne");
+            j.addProperty("t", clipTo(text(o), 400));
+            return j;
+        }
+        List<Object> a = u.args();
+        Object a1 = a.size() > 1 ? a.get(1) : null, a2 = a.size() > 2 ? a.get(2) : null, a3 = a.size() > 3 ? a.get(3) : null;
+        j.addProperty("k", u.kind());
+        switch (u.kind()) {
+            case "carte" -> {
+                j.addProperty("t", clipTo(text(a.get(0)), 60));
+                JsonObject img = mediaRef("img", a1, line);
+                if (img != null) j.add("img", img);
+                else if (a1 != null && !text(a1).isBlank()) j.addProperty("e", clipTo(text(a1), 16));
+                if (a2 != null) j.addProperty("d", clipTo(text(a2), 300));
+                String col = color(a3);
+                if (col != null) j.addProperty("c", col);
+            }
+            case "image" -> {
+                JsonObject img = mediaRef("img", a.get(0), line);
+                if (img != null) j.add("img", img);
+                else j.addProperty("e", clipTo(text(a.get(0)), 16));
+                if (a1 != null) j.addProperty("w", (int) clamp(num(a1, line), 16, 512));
+            }
+            case "ligne" -> {
+                j.addProperty("t", clipTo(text(a.get(0)), 400));
+                if (a1 instanceof Double d) j.addProperty("px", (int) clamp(d, 9, 40));
+                else if (a1 != null) {
+                    String sz = text(a1).toLowerCase(Locale.ROOT);
+                    if (!SIZES.contains(sz)) throw new ScriptError(line, "ligne : taille « " + sz + " » inconnue (petit, normal, grand, titre ou un nombre)");
+                    j.addProperty("s", sz);
+                }
+                String col = color(a2);
+                if (col != null) j.addProperty("c", col);
+            }
+            case "bouton" -> {
+                j.addProperty("n", ++count[0]);
+                Object inner = a.get(0);
+                if (inner instanceof Values.Ui iu) {
+                    if (iu.kind().equals("bouton")) throw new ScriptError(line, "bouton : pas de bouton dans un bouton");
+                    j.add("in", uiItem(iu, depth + 1, count, line));
+                    j.addProperty("l", iu.args().isEmpty() ? "" : clipTo(text(iu.args().get(0)), 80));
+                } else {
+                    j.addProperty("t", clipTo(text(inner), 80));
+                    j.addProperty("l", clipTo(text(inner), 80));
+                }
+                String col = color(a1);
+                if (col != null) j.addProperty("c", col);
+            }
+            case "rangee" -> j.add("items", uiItems(a, depth + 1, count, line));
+            case "jauge" -> {
+                j.addProperty("v", num(a.get(0), line));
+                j.addProperty("m", num(a1, line));
+                if (a2 != null) j.addProperty("t", clipTo(text(a2), 60));
+                String col = color(a3);
+                if (col != null) j.addProperty("c", col);
+            }
+            case "minuteur" -> {
+                j.addProperty("s", clamp(num(a.get(0), line), 0, 3600));
+                if (a1 != null) j.addProperty("t", clipTo(text(a1), 60));
+            }
+            case "avatar" -> {
+                String f = text(a.get(0)).trim();
+                if (!f.matches("[A-Za-z0-9.\\-]{0,500}")) throw new ScriptError(line, "avatar : look invalide");
+                j.addProperty("f", f);
+                if (a1 != null) j.addProperty("t", clipTo(text(a1), 40));
+            }
+            default -> throw new ScriptError(line, "élément de panneau inconnu " + u.kind());
+        }
+        return j;
+    }
+
+    private JsonArray uiItems(List<?> items, int depth, int[] count, int line) {
+        JsonArray arr = new JsonArray();
+        for (Object o : items) {
+            JsonObject j = uiItem(o, depth, count, line);
+            if (j != null) arr.add(j);
+        }
+        return arr;
+    }
+
+    private static final Set<String> PANEL_OPTS = Set.of("fixe", "large", "etroit", "modal", "retourner", "garder", "haut", "bas");
+
+    private void uiCommand(String name, List<Object> a, Ctx c, int line) {
+        boolean test = room == null;
+        JsonObject o = new JsonObject();
+        o.addProperty("room", roomId);
+        List<Object> ts;
+        switch (name) {
+            case "panneau" -> {
+                ts = targets(a, 2, c, name, line, !test);
+                if (a.size() < 2) throw new ScriptError(line, "panneau j, \"id\", \"Titre\", [éléments] [, \"options\"]  ou  panneau j, \"id\", rien");
+                String id = clipTo(text(a.get(0)).trim(), 40);
+                if (id.isEmpty()) throw new ScriptError(line, "panneau : il faut un id (ex. \"role\")");
+                o.addProperty("t", "panel");
+                o.addProperty("id", id);
+                if (a.get(1) == null) {
+                    o.addProperty("close", true);
+                } else {
+                    if (a.size() < 3 || !(a.get(2) instanceof List<?> items))
+                        throw new ScriptError(line, "panneau : la liste des éléments manque (ex. panneau j, \"role\", \"Ton rôle\", [carte(\"Loup\", \"🐺\")])");
+                    o.addProperty("title", clipTo(text(a.get(1)), 80));
+                    int[] count = new int[2];
+                    o.add("items", uiItems(snapshot(items), 0, count, line));
+                    JsonArray opts = new JsonArray();
+                    if (a.size() > 3 && a.get(3) != null) {
+                        for (String w : text(a.get(3)).toLowerCase(Locale.ROOT).split("[\\s,]+")) {
+                            if (w.isEmpty()) continue;
+                            String fw = Lexer.fold(w);
+                            if (!PANEL_OPTS.contains(fw))
+                                throw new ScriptError(line, "panneau : option « " + w + " » inconnue (" + String.join(", ", new java.util.TreeSet<>(PANEL_OPTS)) + ")");
+                            opts.add(fw);
+                        }
+                    }
+                    o.add("opts", opts);
+                }
+                if (test) {
+                    testOut.add("panneau " + id + " : " + (a.get(1) == null ? "fermé" : text(a.get(1))));
+                    if (testEcho) System.out.println("  [panneau " + id + " " + o + "]");
+                    return;
+                }
+            }
+            case "voile" -> {
+                ts = optTargets(a, 1);
+                o.addProperty("t", "fx2");
+                o.addProperty("kind", "voile");
+                if (a.isEmpty() || a.get(0) == null) {
+                    o.addProperty("off", true);
+                    o.addProperty("fade", a.size() > 1 ? clamp(num(a.get(1), line), 0, 10) : 1);
+                } else {
+                    String col = color(a.get(0));
+                    if (col == null) throw new ScriptError(line, "voile \"#couleur\", opacité (0 à 1) [, secondes de fondu]  ou  voile rien");
+                    double op = a.size() > 1 ? num(a.get(1), line) : 0.6;
+                    if (op > 1) op = op / 100;
+                    o.addProperty("c", col);
+                    o.addProperty("o", clamp(op, 0, 1));
+                    o.addProperty("fade", a.size() > 2 ? clamp(num(a.get(2), line), 0, 10) : 1);
+                }
+                if (ts == null && !test) {
+                    roomVeil = o.has("off") ? null : o;
+                }
+            }
+            case "flash" -> {
+                ts = optTargets(a, 0);
+                o.addProperty("t", "fx2");
+                o.addProperty("kind", "flash");
+                String col = a.isEmpty() ? "#ffffff" : color(a.get(0));
+                if (col == null) throw new ScriptError(line, "flash [\"#couleur\" [, secondes]]");
+                o.addProperty("c", col);
+                o.addProperty("d", a.size() > 1 ? clamp(num(a.get(1), line), 0.1, 5) : 0.5);
+            }
+            case "secouer" -> {
+                ts = optTargets(a, 0);
+                o.addProperty("t", "fx2");
+                o.addProperty("kind", "secouer");
+                o.addProperty("f", a.isEmpty() ? 2 : clamp(num(a.get(0), line), 1, 3));
+            }
+            case "banniere" -> {
+                ts = optTargets(a, 1);
+                if (a.isEmpty()) throw new ScriptError(line, "banniere \"texte\" [, secondes [, \"#couleur\"]]");
+                o.addProperty("t", "fx2");
+                o.addProperty("kind", "banniere");
+                o.addProperty("x", clipTo(text(a.get(0)), 120));
+                o.addProperty("d", a.size() > 1 ? clamp(num(a.get(1), line), 0.5, 30) : 3);
+                String col = a.size() > 2 ? color(a.get(2)) : null;
+                if (col != null) o.addProperty("c", col);
+                if (test) testOut.add("banniere " + text(a.get(0)));
+            }
+            case "son", "musique" -> {
+                ts = optTargets(a, 1);
+                if (a.isEmpty()) throw new ScriptError(line, name + " \"son:nom\" [, volume 0 à 100]" + (name.equals("musique") ? "  ou  musique rien" : ""));
+                o.addProperty("t", "fx2");
+                o.addProperty("kind", name);
+                if (a.get(0) == null) {
+                    if (name.equals("son")) throw new ScriptError(line, "son : quel son ? (« son:nom »)");
+                    o.addProperty("off", true);
+                } else {
+                    JsonObject ref = mediaRef("son", a.get(0), line);
+                    o.add("snd", ref);
+                    double v = a.size() > 1 ? num(a.get(1), line) : 100;
+                    if (v > 0 && v <= 1 && a.get(1) instanceof Double d && d != Math.rint(d)) v = v * 100;
+                    o.addProperty("v", clamp(v, 0, 100) / 100);
+                }
+                if (name.equals("musique") && ts == null && !test) roomMusic = o.has("off") ? null : o;
+            }
+            default -> throw new ScriptError(line, "commande inconnue " + name);
+        }
+        if (test) return;
+        String payload = o.toString();
+        if (payload.length() > 15_000)
+            throw new ScriptError(line, name + " trop grand (" + payload.length() + " caractères) : moins d'éléments ou des textes plus courts");
+        if (ts == null) {
+            if (name.equals("voile") || name.equals("musique")) {
+                overlayChanged(); // part avec l'overlay : aussi pour ceux qui arrivent plus tard
+            } else if (allowUi()) {
+                plugin.broadcastRaw(this, o);
+            }
+            return;
+        }
+        for (Object t : ts) {
+            if (!(t instanceof Player p)) continue;
+            if (!allowUi()) break;
+            User u = room.getUser(p.id());
+            if (u != null) plugin.sendRaw(u, payload);
+        }
+    }
+
     private void testCommand(String name, List<Object> a, int line) {
         if (name.equals("etat") || name.equals("basculer")) {
             for (Object o : flatten(a.isEmpty() ? null : a.get(0))) {
@@ -1230,6 +1560,22 @@ final class Engine {
     }
 
     // --- actions sur la room ------------------------------------------------------------------
+    private long uiWindow;
+    private int uiCount;
+    static final int MAX_UI_PER_SEC = 120;
+
+    /** Les panneaux et effets ont leur propre limite (plus large que celle des messages du chat). */
+    private synchronized boolean allowUi() {
+        long now = System.currentTimeMillis();
+        if (now - uiWindow > 1000) {
+            uiWindow = now;
+            uiCount = 0;
+        }
+        if (++uiCount <= MAX_UI_PER_SEC) return true;
+        if (uiCount == MAX_UI_PER_SEC + 1) plugin.log(roomId, "warn", "plus de " + MAX_UI_PER_SEC + " panneaux ou effets en une seconde : les suivants sont ignorés");
+        return false;
+    }
+
     private synchronized boolean allowMsg() {
         long now = System.currentTimeMillis();
         if (now - rateWindow > 1000) {

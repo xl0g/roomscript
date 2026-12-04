@@ -16,6 +16,9 @@ final class Values {
     /** Une case de la room. */
     record Tile(int x, int y) {}
 
+    /** Un élément d'interface (carte, image, bouton…) à mettre dans un panneau. */
+    record Ui(String kind, java.util.List<Object> args) {}
+
     /** Un rectangle de cases. */
     record Zone(int x1, int y1, int x2, int y2) {
         boolean contains(int x, int y) {

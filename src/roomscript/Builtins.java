@@ -18,7 +18,19 @@ final class Builtins {
 
     static final String HELP = "hasard, melanger, prendre, longueur, texte, nombre, arrondi, plancher, abs, min, max, "
             + "ajouter, retirer, contient, commence, majuscules, minuscules, maintenant, chrono, joueurs, joueur, "
-            + "case, zone, furnis, furnis_en, tag, sur, liste, inverser, trier, position, compter, creer_bot, bots, distance, defiler, sin, cos, racine, pi, poser, remplir";
+            + "case, zone, furnis, furnis_en, tag, sur, liste, inverser, trier, position, compter, creer_bot, bots, distance, defiler, sin, cos, racine, pi, poser, remplir, "
+            + "carte, image, ligne, bouton, rangee, jauge, minuteur, avatar, existe_media";
+
+    /** Les éléments de panneau : nom → [arguments minimum, aide]. */
+    static final java.util.Map<String, String> UI_USAGE = java.util.Map.of(
+            "carte", "carte(\"titre\", image [, \"description\" [, \"#couleur\"]])",
+            "image", "image(\"img:nom\" ou \"https://…\" [, largeur])",
+            "ligne", "ligne(\"texte\" [, taille [, \"#couleur\"]])  (taille : \"petit\", \"normal\", \"grand\", \"titre\")",
+            "bouton", "bouton(\"texte\" ou carte(…) [, \"#couleur\"])",
+            "rangee", "rangee([éléments])",
+            "jauge", "jauge(valeur, max [, \"texte\" [, \"#couleur\"]])",
+            "minuteur", "minuteur(secondes [, \"texte\"])",
+            "avatar", "avatar(joueur, bot ou \"look\" [, \"légende\"])");
 
     /** Les noms des fonctions intégrées (pour la vérification). */
     static final java.util.Set<String> NAMES = java.util.Set.of(HELP.split(",\\s*"));
@@ -268,6 +280,22 @@ final class Builtins {
                 Tile p = eng.tileOf(a.get(0), line), q = eng.tileOf(a.get(1), line);
                 if (p == null || q == null) return null;
                 return (double) Math.max(Math.abs(p.x() - q.x()), Math.abs(p.y() - q.y()));
+            }
+            case "carte", "image", "ligne", "bouton", "jauge", "minuteur", "avatar" -> {
+                int min = name.equals("carte") || name.equals("jauge") ? 2 : 1;
+                need(name, a, min, line, UI_USAGE.get(name));
+                if (a.size() > 4) throw new ScriptError(line, "trop de valeurs : " + UI_USAGE.get(name));
+                List<Object> args = new ArrayList<>(a);
+                if (name.equals("avatar")) args.set(0, eng.lookOf(a.get(0), line));
+                return new Values.Ui(name, Collections.unmodifiableList(args));
+            }
+            case "rangee" -> {
+                List<Object> items = a.size() == 1 && a.get(0) instanceof List<?> l ? Engine.snapshot(l) : new ArrayList<>(a);
+                return new Values.Ui(name, Collections.unmodifiableList(items));
+            }
+            case "existe_media" -> {
+                need(name, a, 1, line, "existe_media(\"img:nom\") ou existe_media(\"son:nom\")");
+                return eng.mediaExists(Engine.text(a.get(0)));
             }
             default -> throw new ScriptError(line, "fonction inconnue « " + name + " » (fonctions : " + HELP + ")");
         }

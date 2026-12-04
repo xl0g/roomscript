@@ -26,7 +26,7 @@ Chaque bloc d'événement tourne dans son propre fil : plusieurs blocs peuvent s
 | `quand clique CIBLE` | clic simple sur un furni, un joueur ou un bot | `moi`, `cible` (+ `furni`) |
 | `quand dit "texte"` / `quand dit` | message dans le chat (exact, sans majuscules) | `moi`, `message` |
 | `quand touche "gauche"` / `quand touche` | flèches ← → ↑ ↓ et espace du joueur (gauche, droite, haut, bas, espace) | `moi`, `touche` |
-| `quand choisit "id"` | réponse à une fenêtre `menu` | `moi`, `choix` (numéro dès 1), `choix_texte` |
+| `quand choisit "id"` | réponse à une fenêtre `menu` ou à un `panneau` | `moi`, `choix` (numéro dès 1 ; 0 = panneau fermé par ×), `choix_texte` |
 | `toutes les 2 secondes` | minuterie (0,5 s minimum) | aucun `moi` |
 | `au demarrage` | au lancement du script | aucun `moi` |
 | `fonction nom(a, b) … fin` | fonction (`retour valeur`) | reçoit `moi`, `furni`, `cible`… de l'appelant |
@@ -61,6 +61,16 @@ une liste de tout ça, ou une variable (réévaluée à chaque fois : `quand mar
 | `log valeur` | écrit dans la console de l'éditeur |
 | `verifier condition, "message"` | dans un test : compte une vérification |
 
+| `panneau j, "id", "Titre", [éléments] [, "options"]` | panneau privé riche (cartes, images, boutons…), voir plus bas |
+| `voile "#couleur", opacité [, secondes]` / `voile rien` | assombrit / colore l'écran (nuit…) |
+| `flash ["#couleur" [, secondes]]` · `secouer [force 1-3]` | éclair de couleur · l'écran tremble |
+| `banniere "texte" [, secondes [, "#couleur"]]` | grand titre au milieu de l'écran |
+| `son "son:nom" [, volume 0-100]` · `musique "son:nom" [, volume]` / `musique rien` | son ponctuel · musique en boucle |
+
+`voile`, `flash`, `secouer`, `banniere`, `son` et `musique` visent **toute la room** (même dans un bloc qui a un `moi`) ;
+mettre un joueur ou une liste en premier pour eux seuls : `voile j, "#000", 0.5`. Le voile et la musique de toute la room
+sont aussi donnés aux joueurs qui arrivent après. Tout disparaît quand le script s'arrête.
+
 **Ne nomme jamais une fonction comme une commande** (`afficher` est déjà `log`, `etat`, `dire`, `menu`… sont pris) : elle ne
 serait jamais appelée. La vérification le signale.
 
@@ -81,7 +91,37 @@ Joueur : `.nom .x .y .case .present` + variables libres. Furni : `.x .y .z .rot 
 **Ces noms sont réservés** (lecture seule) : `nom id x y case present la vivant bouge` — pour tes propres
 variables de joueur ou de bot, choisis d'autres noms (`moi.en_vie`, pas `moi.vivant`).
 
-### Plan, coordonnées, couleurs
+### Panneaux (interface des jeux)
+`panneau j, "id", "Titre", [éléments] [, "options"]` ouvre un panneau chez le joueur j (ou une liste) ; le même id le
+remplace, `panneau j, "id", rien` le ferme. Un clic sur un bouton → `quand choisit "id"` avec `choix` = numéro du bouton
+dans l'ordre du panneau (1, 2…) et `choix_texte` ; le panneau se ferme alors (sauf option `garder`). Fermé par × :
+`choix` = 0 (toujours vérifier `si choix < 1 alors stop` avant `liste[choix]`).
+Éléments (fonctions qui renvoient un élément ; un texte seul devient une ligne, une liste devient une rangée) :
+- `carte("Titre", image, "description", "#couleur")` : une carte illustrée (rôle, objet, sort…) ;
+- `image("img:nom" [, largeur])` · `ligne("texte" [, "petit"/"normal"/"grand"/"titre" ou px [, "#couleur"]])` ;
+- `bouton("texte" [, "#couleur"])` ou `bouton(carte(…))` / `bouton(avatar(j))` : carte ou portrait cliquable ;
+- `rangee([éléments])` : côte à côte (cartes, portraits) · `jauge(valeur, max [, "texte" [, "#couleur"]])` ;
+- `minuteur(secondes [, "texte"])` : compte à rebours affiché · `avatar(joueur ou bot ou "look" [, "légende"])` : portrait.
+Options (mots dans un texte) : `fixe` (pas de ×), `garder` (reste ouvert après un clic : on peut changer d'avis),
+`large`, `etroit`, `modal` (assombrit et bloque la room derrière), `retourner` (les cartes apparaissent face cachée puis
+se retournent), `haut`, `bas`. 80 éléments au plus.
+```
+panneau moi, "role", "Ton rôle", [carte("Voyante", "img:voyante", "Chaque nuit, découvre un rôle.", "#a66bdc"), bouton("OK")], "retourner"
+local portraits = []
+pour chaque c dans cibles
+  ajouter(portraits, bouton(avatar(c, c.nom)))
+fin
+panneau moi, "vote", "Qui éliminer ?", [rangee(portraits), minuteur(30), bouton("Ne pas voter", "#555")], "fixe garder large"
+```
+
+### Images et sons
+- **Bibliothèque de l'hôtel** : `"img:nom"` (image) et `"son:nom"` (son), ajoutés par un staff. La liste est dans
+  « Images et sons de la bibliothèque » plus haut. `existe_media("img:loup")` dit si elle existe : prévoir un emoji de
+  secours (`si existe_media("img:loup") alors … sinon "🐺"`). N'invente pas de nom absent de la liste.
+- **Emoji** : partout où une image est attendue, un texte court (« 🐺 ») s'affiche en grand. Toujours possible.
+- **Adresse directe** `"https://…"` : seulement si le propriétaire en a le droit (indiqué plus haut).
+
+
 - x vers la droite du plan (à l'écran : vers le bas-droite), y vers le bas du plan (à l'écran : vers le bas-gauche).
 - Une zone que les joueurs ne doivent pas atteindre (plateau de jeu, écran) : l'entourer de cases vides `x` dans le plan.
 - `wf_colortile` (dalle colorée, 1 case, 7 états) : 0 cyan, 1 jaune, 2 orange, 3 rouge, 4 rose, 5 bleu, 6 vert.
@@ -98,7 +138,7 @@ variables de joueur ou de bot, choisis d'autres noms (`moi.en_vie`, pas `moi.viv
 
 ### Limites
 200 000 instructions sans `attendre` (au-delà : erreur « boucle sans fin ? ») — dans un long calcul, mettre `attendre 0`
-de temps en temps ; 300 blocs en cours ; 40 messages par seconde ; script de 100 000 caractères ; une touche
+de temps en temps ; 300 blocs en cours ; 40 messages par seconde ; 120 panneaux ou effets par seconde ; script de 100 000 caractères ; une touche
 par 0,1 s par joueur.
 
 ### Bonnes pratiques (testées)
@@ -135,4 +175,5 @@ logique dans des fonctions pour pouvoir la tester.
 
 ### Chat et éditeur
 `:tag nom` + double-clic : nommer des furnis · `:untag` · `:tags` · `:coords` (sa case) · `:script` (éditeur) ·
-`:script stop` / `:script start`. L'éditeur a : Enregistrer et lancer, Vérifier, Tester, Copier pour l'IA.
+`:script stop` / `:script start` · `:script media` (images et sons de la bibliothèque) · staff : `:script image nom
+https://…`, `:script son nom https://…`, `:script media supprimer img:nom`. L'éditeur a : Enregistrer et lancer, Vérifier, Tester, Copier pour l'IA.

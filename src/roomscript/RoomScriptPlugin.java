@@ -58,6 +58,11 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
 
     private ScheduledExecutorService scheduler;
     private final Policy policy = new Policy();
+    private final Media media = new Media();
+
+    Media media() {
+        return media;
+    }
 
     Policy policy() {
         return policy;
@@ -139,6 +144,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                     + "updated_at INT NOT NULL DEFAULT 0) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         }
         policy.installPermission();
+        media.init();
         Emulator.getPluginManager().registerEvents(this, this);
         hookClicks(); // au démarrage le serveur de jeu n'existe pas encore : voir onEmulatorLoaded
         // Au démarrage de l'émulateur les plugins chargent avant les rooms ; lors d'un rechargement, elles sont là.
@@ -160,6 +166,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         for (Engine e : engines.values()) e.stop();
         engines.clear();
         if (scheduler != null) scheduler.shutdownNow();
+        media.shutdown();
     }
 
     @Override
@@ -510,6 +517,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             tell(u, "Tu es en case(" + u.getRoomUnit().getX() + ", " + u.getRoomUnit().getY() + ")");
             return;
         }
+        if (cmd.equals(":script") && arg.toLowerCase().matches("(media|médias?|medias|image|son)(\\s.*)?")) {
+            mediaCommand(u, arg);
+            return;
+        }
         if (!canEdit(u, room)) {
             tell(u, "Seul le propriétaire de la room (ou quelqu'un avec des droits), si son rang a la permission " + Policy.PERMISSION + ", peut faire ça.");
             return;
@@ -624,6 +635,11 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                 String label = in.has("l") ? in.get("l").getAsString() : "";
                 e.onMenu(u, in.get("id").getAsString(), in.get("i").getAsInt(), label.length() > 200 ? label.substring(0, 200) : label);
             }
+            return;
+        }
+        if (a.equals("media")) {
+            // un client demande le contenu d'images ou de sons qu'un panneau, un son ou la musique lui montrent
+            onMediaRequest(u, room, in);
             return;
         }
         if (a.equals("key")) {
@@ -750,7 +766,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             send(u, r);
             return;
         }
-        List<Checker.Diag> diags = Checker.check(prog, tagCounts(room).keySet());
+        List<Checker.Diag> diags = Checker.check(prog, tagCounts(room).keySet(), media.libraryKeys(),
+                policy.rankAllows(policy.owner(room.getOwnerId()).rank(), Policy.MEDIA_PERMISSION));
         if (diags.isEmpty()) {
             if (verbose) sendLog(u, "ok", "vérification : aucun problème trouvé (" + prog.handlers().size() + " gestionnaires, "
                     + prog.funcs().size() + " fonctions, " + prog.tests().size() + " tests)");
@@ -923,6 +940,14 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             for (String[] l : d) sb.append(l[0]).append(" : ").append(l[1]).append('\n');
         }
         sb.append("```\n\n## Bibliothèques publiées (importer \"nom\")\n").append(libList()).append('\n');
+        sb.append("## Images et sons de la bibliothèque (à utiliser tels quels : \"img:nom\", \"son:nom\")\n");
+        List<Media.Meta> lib = media.library();
+        if (lib.isEmpty()) sb.append("(aucun : un staff en ajoute avec « :script image nom https://… » ou « :script son nom https://… »)\n");
+        for (Media.Meta m : lib) sb.append("- ").append(m.key()).append(" (").append(m.mime()).append(")\n");
+        boolean urls = policy.rankAllows(policy.owner(room.getOwnerId()).rank(), Policy.MEDIA_PERMISSION);
+        sb.append(urls ? "Le propriétaire peut aussi utiliser des images et sons par adresse (\"https://…\").\n"
+                : "Le propriétaire ne peut PAS utiliser d'adresses https:// : seulement la bibliothèque ci-dessus (ou des emoji).\n");
+        sb.append('\n');
         sb.append(reference());
         return sb.toString();
     }
@@ -1061,6 +1086,9 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             if (arr.size() >= 200) break;
         }
         o.add("bars", arr);
+        JsonObject veil = e.roomVeil, music = e.roomMusic;
+        if (veil != null) o.add("veil", veil);
+        if (music != null) o.add("music", music);
         return o;
     }
 
@@ -1096,6 +1124,183 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
 
     private void sendOverlay(User u, Engine e) {
         send(u, overlayMsg(e));
+    }
+
+    // --- panneaux, effets, images et sons ------------------------------------------------------------
+    void sendRaw(User u, String payload) {
+        PluginChannel.send(u, CHANNEL, payload);
+    }
+
+    void broadcastRaw(Engine e, JsonObject o) {
+        String p = o.toString();
+        for (User u : e.room.getCurrentUsers().values()) PluginChannel.send(u, CHANNEL, p);
+    }
+
+    /** Le script s'arrête : ses panneaux, voiles, sons et bannières disparaissent chez tout le monde. */
+    void broadcastReset(Engine e) {
+        if (e.room == null) return;
+        JsonObject o = new JsonObject();
+        o.addProperty("t", "reset");
+        o.addProperty("room", e.roomId);
+        broadcastRaw(e, o);
+    }
+
+    private static final java.util.regex.Pattern MEDIA_KEY = java.util.regex.Pattern.compile("(img|son):[a-z0-9_]{1,32}|url(img|son):[0-9a-f]{40}");
+    private static final long MEDIA_BYTES_PER_MIN = 24L * 1024 * 1024;
+    private static final int MEDIA_PART = 15_000;
+    private final ConcurrentHashMap<Integer, long[]> mediaBudget = new ConcurrentHashMap<>();
+
+    private void onMediaRequest(User u, Room room, JsonObject in) {
+        List<String> keys = new ArrayList<>();
+        try {
+            if (in.get("k").isJsonArray()) for (var k : in.getAsJsonArray("k")) keys.add(k.getAsString());
+            else keys.add(in.get("k").getAsString());
+        } catch (Exception ex) {
+            return;
+        }
+        Engine e = engines.get(room.getId());
+        int n = 0;
+        for (String key : keys) {
+            if (++n > 20) break;
+            if (key == null || !MEDIA_KEY.matcher(key).matches()) continue;
+            boolean lib = key.startsWith("img:") || key.startsWith("son:");
+            if (!lib && (e == null || !e.mediaKeys.contains(key))) {
+                mediaError(u, key, "non autorisé");
+                continue;
+            }
+            String kind = lib ? key.substring(0, 3) : key.substring(3, 6);
+            java.util.concurrent.CompletableFuture<Media.Meta> f = lib
+                    ? (media.meta(key) != null ? java.util.concurrent.CompletableFuture.completedFuture(media.meta(key))
+                            : java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("introuvable dans la bibliothèque")))
+                    : media.ensure(key, kind, media.urlOf(key));
+            f.thenCompose(m -> media.data(m).thenApply(d -> new Object[] {m, d})).whenComplete((r, err) -> {
+                if (err != null) {
+                    mediaError(u, key, Media.cause(err));
+                    return;
+                }
+                Media.Meta m = (Media.Meta) r[0];
+                byte[] d = (byte[]) r[1];
+                long now = System.currentTimeMillis();
+                long[] b = mediaBudget.computeIfAbsent(u.getUserInfo().getId(), k -> new long[2]);
+                synchronized (b) {
+                    if (now - b[0] > 60_000) {
+                        b[0] = now;
+                        b[1] = 0;
+                    }
+                    if (b[1] + d.length > MEDIA_BYTES_PER_MIN) {
+                        mediaError(u, key, "trop de médias demandés : réessaie dans une minute");
+                        return;
+                    }
+                    b[1] += d.length;
+                }
+                streamMedia(u, key, m, d);
+            });
+        }
+    }
+
+    private void mediaError(User u, String key, String why) {
+        JsonObject o = new JsonObject();
+        o.addProperty("t", "media");
+        o.addProperty("k", key);
+        o.addProperty("err", why == null ? "indisponible" : (why.length() > 200 ? why.substring(0, 200) : why));
+        send(u, o);
+    }
+
+    /** Envoie un média en morceaux, quelques-uns toutes les 40 ms pour ne pas encombrer la connexion du joueur. */
+    private void streamMedia(User u, String key, Media.Meta m, byte[] d) {
+        String b64 = java.util.Base64.getEncoder().encodeToString(d);
+        int n = Math.max(1, (b64.length() + MEDIA_PART - 1) / MEDIA_PART);
+        java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable[] task = new Runnable[1];
+        task[0] = () -> {
+            for (int k = 0; k < 6; k++) {
+                int i = next.getAndIncrement();
+                if (i >= n) return;
+                JsonObject o = new JsonObject();
+                o.addProperty("t", "media");
+                o.addProperty("k", key);
+                o.addProperty("h", m.hash());
+                o.addProperty("mime", m.mime());
+                o.addProperty("i", i);
+                o.addProperty("n", n);
+                o.addProperty("s", b64.substring(i * MEDIA_PART, Math.min(b64.length(), (i + 1) * MEDIA_PART)));
+                if (!PluginChannel.send(u, CHANNEL, o.toString())) return; // parti
+            }
+            try {
+                scheduler.schedule(task[0], 40, TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+            }
+        };
+        task[0].run();
+    }
+
+    private boolean mediaStaff(User u) {
+        Rank r = u.getUserInfo().getRank();
+        return policy.rankAllows(r == null ? 1 : r.getId(), Policy.MEDIA_PERMISSION);
+    }
+
+    /** :script media · :script media supprimer img:nom · :script image nom https://… · :script son nom https://… */
+    private void mediaCommand(User u, String arg) {
+        String[] w = arg.trim().split("\\s+");
+        String sub = Lexer.fold(w[0].toLowerCase());
+        if (sub.startsWith("media")) {
+            if (w.length >= 3 && Lexer.fold(w[1].toLowerCase()).matches("supprimer|suppr|retirer")) {
+                if (!mediaStaff(u)) {
+                    tell(u, "Il faut la permission " + Policy.MEDIA_PERMISSION + " pour gérer les images et les sons.");
+                    return;
+                }
+                String key = w[2].toLowerCase();
+                tell(u, media.remove(key) ? "« " + key + " » retiré de la bibliothèque." : "« " + key + " » n'existe pas (écris img:nom ou son:nom).");
+                return;
+            }
+            List<Media.Meta> lib = media.library();
+            if (lib.isEmpty()) {
+                tell(u, "Bibliothèque vide. Un staff ajoute : « :script image nom https://… » ou « :script son nom https://… ».");
+                return;
+            }
+            StringBuilder img = new StringBuilder(), snd = new StringBuilder();
+            for (Media.Meta m : lib) (m.kind().equals("img") ? img : snd).append(m.key()).append("  ");
+            if (img.length() > 0) for (String part : wrap("Images : " + img.toString().trim())) tell(u, part);
+            if (snd.length() > 0) for (String part : wrap("Sons : " + snd.toString().trim())) tell(u, part);
+            return;
+        }
+        String kind = sub.equals("image") ? "img" : "son";
+        if (w.length < 3) {
+            tell(u, "Usage : « :script " + sub + " nom https://… » (nom : lettres, chiffres et _). Puis dans un script : \"" + kind + ":nom\".");
+            return;
+        }
+        if (!mediaStaff(u)) {
+            tell(u, "Il faut la permission " + Policy.MEDIA_PERMISSION + " pour ajouter des images et des sons.");
+            return;
+        }
+        String name = Lexer.fold(w[1].toLowerCase()).replace("img:", "").replace("son:", "");
+        if (!Media.NAME.matcher(name).matches()) {
+            tell(u, "Nom invalide : lettres minuscules, chiffres et _ (32 au plus).");
+            return;
+        }
+        String url = w[2];
+        String why = Media.checkUrl(url);
+        if (why != null) {
+            tell(u, "Adresse refusée : " + why);
+            return;
+        }
+        tell(u, "Téléchargement de " + kind + ":" + name + "…");
+        media.addNamed(kind, name, url, u.getUserInfo().getId(), u.getUserInfo().getUsername()).whenComplete((m, err) -> {
+            if (err != null) tell(u, "✖ " + kind + ":" + name + " : " + Media.cause(err));
+            else tell(u, "✔ " + m.key() + " ajouté (" + m.mime() + ", " + Math.max(1, m.size() / 1024) + " ko). Dans un script : \"" + m.key() + "\"");
+        });
+    }
+
+    private static List<String> wrap(String s) {
+        List<String> out = new ArrayList<>();
+        while (s.length() > 380) {
+            int cut = s.lastIndexOf("  ", 380);
+            if (cut < 50) cut = 380;
+            out.add(s.substring(0, cut));
+            s = s.substring(cut).trim();
+        }
+        out.add(s);
+        return out;
     }
 
     /** Fait parler un joueur à voix haute (commande « parler »). */

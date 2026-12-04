@@ -35,6 +35,8 @@ import polaris.hotel.permissions.Rank;
 final class Policy {
     private static final Logger LOGGER = LoggerFactory.getLogger("RoomScript");
     static final String PERMISSION = "acc_roomscript";
+    /** Ajouter des images et des sons à la bibliothèque, et en utiliser par adresse (https://…) dans ses scripts. */
+    static final String MEDIA_PERMISSION = "acc_roomscript_media";
     static final Set<String> SAFE_INTERACTIONS = Set.of("default", "multiheight", "gate", "pressureplate", "dice",
             "game_upcounter", "battlebanzai_tile", "freeze_tile", "colorwheel", "obstacle", "roller", "bed", "water",
             "water_item", "recolorable", "football");
@@ -52,27 +54,69 @@ final class Policy {
     private final Map<Integer, Map<String, Boolean>> permCache = new ConcurrentHashMap<>();
 
     // --- permission acc_roomscript --------------------------------------------------------------
-    /** Crée la permission (ouverte à tous les rangs) si elle n'existe pas encore. */
+    /**
+     * Crée les permissions si elles n'existent pas encore : acc_roomscript ouverte à tous les rangs ; acc_roomscript_media
+     * donnée aux mêmes rangs que acc_ads_background (les fonds de room à image externe), sinon au rang le plus haut seulement.
+     */
     void installPermission() {
         try (Connection c = Emulator.getDatabase().getDataSource().getConnection(); Statement s = c.createStatement()) {
-            try (ResultSet rs = s.executeQuery("SELECT 1 FROM permission_definitions WHERE permission_key = '" + PERMISSION + "'")) {
-                if (rs.next()) return;
-            }
             List<String> ranks = new ArrayList<>();
             try (ResultSet rs = s.executeQuery("SELECT * FROM permission_definitions LIMIT 1")) {
                 ResultSetMetaData md = rs.getMetaData();
                 for (int i = 1; i <= md.getColumnCount(); i++)
                     if (md.getColumnName(i).startsWith("rank_")) ranks.add(md.getColumnName(i));
             }
-            StringBuilder sql = new StringBuilder("INSERT INTO permission_definitions (permission_key, max_value, comment");
-            for (String r : ranks) sql.append(", ").append(r);
-            sql.append(") VALUES ('" + PERMISSION + "', 1, 'RoomScript : écrire et lancer des scripts dans ses rooms'");
-            for (int i = 0; i < ranks.size(); i++) sql.append(", 1");
-            s.executeUpdate(sql.append(")").toString());
-            LOGGER.info("RoomScript : permission {} créée (tous les rangs ; à régler dans permission_definitions)", PERMISSION);
+            if (!exists(s, PERMISSION)) {
+                List<Integer> all = new ArrayList<>();
+                for (int i = 0; i < ranks.size(); i++) all.add(1);
+                insert(s, PERMISSION, "RoomScript : écrire et lancer des scripts dans ses rooms", ranks, all);
+                LOGGER.info("RoomScript : permission {} créée (tous les rangs ; à régler dans permission_definitions)", PERMISSION);
+            }
+            if (!exists(s, MEDIA_PERMISSION)) {
+                List<Integer> vals = new ArrayList<>();
+                boolean copied = false;
+                try (ResultSet rs = s.executeQuery("SELECT * FROM permission_definitions WHERE permission_key = 'acc_ads_background'")) {
+                    if (rs.next()) {
+                        for (String r : ranks) vals.add(rs.getInt(r) > 0 ? 1 : 0);
+                        copied = true;
+                    }
+                }
+                if (!copied) {
+                    int top = -1, topIdx = -1;
+                    for (int i = 0; i < ranks.size(); i++) {
+                        try {
+                            int n = Integer.parseInt(ranks.get(i).substring(5));
+                            if (n > top) {
+                                top = n;
+                                topIdx = i;
+                            }
+                        } catch (NumberFormatException ignored) {
+                        }
+                        vals.add(0);
+                    }
+                    if (topIdx >= 0) vals.set(topIdx, 1);
+                }
+                insert(s, MEDIA_PERMISSION, "RoomScript : images et sons (bibliothèque, adresses https:// dans les scripts)", ranks, vals);
+                LOGGER.info("RoomScript : permission {} créée ({})", MEDIA_PERMISSION,
+                        copied ? "mêmes rangs que acc_ads_background" : "rang le plus haut seulement");
+            }
         } catch (Exception e) {
-            LOGGER.error("RoomScript : création de la permission", e);
+            LOGGER.error("RoomScript : création des permissions", e);
         }
+    }
+
+    private static boolean exists(Statement s, String key) throws Exception {
+        try (ResultSet rs = s.executeQuery("SELECT 1 FROM permission_definitions WHERE permission_key = '" + key + "'")) {
+            return rs.next();
+        }
+    }
+
+    private static void insert(Statement s, String key, String comment, List<String> ranks, List<Integer> vals) throws Exception {
+        StringBuilder sql = new StringBuilder("INSERT INTO permission_definitions (permission_key, max_value, comment");
+        for (String r : ranks) sql.append(", ").append(r);
+        sql.append(") VALUES ('").append(key).append("', 1, '").append(comment.replace("'", "''")).append("'");
+        for (int v : vals) sql.append(", ").append(v);
+        s.executeUpdate(sql.append(")").toString());
     }
 
     /** La permission d'un rang, lue en base (le rang peut appartenir à un joueur hors ligne). */

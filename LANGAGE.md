@@ -41,6 +41,17 @@ compte des majuscules** : `PV_MAX` et `pv_max` sont deux variables différentes.
 `barre CIBLE, valeur, max [, "nom"]` : barre de vie au-dessus d'un furni, joueur ou bot (`barre CIBLE, rien` l'enlève).
 `hud "texte"` : bandeau en haut de l'écran pour toute la room (`hud rien` l'enlève).
 
+## Panneaux, images, sons, effets
+`panneau j, "id", "Titre", [éléments] [, "options"]` : un panneau privé ; `panneau j, "id", rien` le ferme. Un clic sur
+un bouton lance `quand choisit "id"` (`choix` = numéro du bouton, 0 si fermé par ×).
+Éléments : `carte("Titre", image, "texte", "#couleur")` · `image("img:nom")` · `ligne("texte", "grand")` ·
+`bouton("OK")` ou `bouton(carte(…))` / `bouton(avatar(j))` · `rangee([…])` · `jauge(v, max, "PV")` · `minuteur(30)` ·
+`avatar(j, "légende")`. Options : `fixe`, `garder`, `large`, `etroit`, `modal`, `retourner`, `haut`, `bas`.
+Une image : `"img:nom"` (bibliothèque de l'hôtel, `:script media`), un emoji `"🐺"`, ou `"https://…"` (rangs avec
+`acc_roomscript_media`). `existe_media("img:nom")`.
+Effets (toute la room, ou un joueur en premier) : `voile "#0a0a30", 0.7, 2` / `voile rien` · `flash "#ff0000"` ·
+`secouer` · `banniere "LA NUIT TOMBE", 3` · `son "son:hurlement", 80` · `musique "son:nuit", 40` / `musique rien`.
+
 ## Logique et valeurs
 `si … alors … sinon si … sinon … fin` · `si cond alors instruction` (une ligne) · `tant que … fin` ·
 `repeter N fois … fin` · `pour i de 1 a 10 … fin` (ne tourne pas si le début dépasse la fin ; `pour i de 10 a 1 pas -1` pour descendre) · `pour chaque j dans liste … fin` · `attendre 2` (s, ms, minutes) ·

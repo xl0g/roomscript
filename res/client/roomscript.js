@@ -121,6 +121,7 @@
         ['Cibles', '#piege            les furnis nommés piege (:tag piege puis double-clic)\ncase(3, 4)        une case       zone(1, 1, 5, 5)  un rectangle\n"lt_lava"         tous les furnis de ce type\n[#a, case(2,2)]   une liste de cibles'],
         ['Actions', 'dire "texte"            bulle pour le joueur (ou: dire j, "texte")\nannoncer "texte"        bulle pour toute la room\nparler "texte"          le joueur le dit à voix haute\ntp #depart              téléporter (ou: tp j, case(3,4))\neffet 4 / effet 0       effet d\'avatar / enlever\ngeler / liberer / expulser\nbasculer #lampe         état suivant\netat #lampe, 2          état précis\ndeplacer #bloc, 3, 4    déplacer un furni\nlog valeur              écrire dans la console'],
         ['Bots, barres, bandeau', 'z = creer_bot("Zombie", "hd-180-1361.ch-215-1218", case(3, 1))\nmarcher z, case(5, 9)     supprimer z     bots()  (tous les bots du script)\nz.pv = 2   z.bouge   z.case   distance(z, moi)\nquand clique zombies … fin   (clic sur un bot, un joueur ou un furni ; « cible » = ce qui est cliqué)\nbarre z, z.pv, 2            barre de vie au-dessus (furni, joueur ou bot)\nbarre #mur[1], 30, 40, "Mur"   ·   barre z, rien  (enlever)\netiquette z, "♔", "#ffffff"   texte au-dessus (etiquette z, rien pour l\'enlever)\nhud "Vague {vague}"          bandeau en haut de l\'écran pour toute la room\nf = poser("hween13_castleturret1", case(5, 5))   furni temporaire (supprimer f)\nprojectile tour, z, "#ffe066", 6, faux   tir animé (vrai = explosion)\nmenu moi, "achat", "Titre", ["Choix 1", "Choix 2"]  puis  quand choisit "achat" … fin  (« choix » = numéro)'],
+        ['Panneaux, images, sons', 'panneau moi, "role", "Ton rôle", [carte("Voyante", "img:voyante", "Chaque nuit…"), bouton("OK")]\n  → quand choisit "role" … fin   (choix = n° du bouton, 0 = fermé)   ·   panneau j, "role", rien  (fermer)\n  options : "fixe" (pas de ×) "large" "etroit" "modal" "retourner" (cartes retournées) "garder" "haut" "bas"\néléments : carte(titre, image, texte, "#coul") · image("img:nom") · ligne("texte", "grand") · bouton("OK") ou bouton(carte(…))\n           rangee([…]) · jauge(v, max, "PV") · minuteur(30) · avatar(j, "légende")  ·  un texte seul = une ligne\nimages : "img:nom" (bibliothèque, « :script media ») · un emoji "🐺" · "https://…" (rangs autorisés)\nvoile "#0a0a30", 0.7, 2   (toute la room ; voile rien)   ·   flash "#ff0000"   ·   secouer\nbanniere "LA NUIT TOMBE", 3   ·   son "son:hurlement", 80   ·   musique "son:nuit", 40 / musique rien\n(voile, flash, secouer, banniere, son, musique : toute la room ; un joueur en premier pour lui seul)'],
         ['Logique', 'si x > 3 alors … sinon si … sinon … fin\nsi cond alors <une instruction>   (sur une ligne)\ntant que cond … fin     repeter 3 fois … fin\npour i de 1 a 10 … fin  pour chaque j dans joueurs … fin\nattendre 2   (secondes ; aussi 500 ms, 1 minute)\nstop · sortir (d\'une boucle) · retour valeur\nfonction nom(a, b) … fin'],
         ['Variables', 'score = 0              globale à la room\nlocal t = 3            seulement dans ce bloc\nmoi.vies = 3           à chaque joueur la sienne\nmoi.nom moi.x moi.y    joueur ;  furni.etat furni.x furni.type\n"Salut {moi.nom} !"    texte avec valeurs dedans\net ou non · = != < > · dans · + - * / %\nListes : [1, 2, 3]   l[1] est le premier'],
         ['Fonctions', 'hasard(1, 6) · hasard(liste) · melanger(l) · prendre(l, n)\nlongueur(x) · ajouter(l, x) · retirer(l, x) · position(l, x)\ntrier(l) · inverser(l) · liste(5) → [1..5]\nmaintenant() · chrono(secondes) → 1:05.3\njoueurs · joueur("pseudo") · sur(j, cible)\nfurnis("type") · furnis_en(x, y) · tag("nom")\narrondi · plancher · abs · min · max · texte · nombre\nminuscules · majuscules · commence · contient'],
@@ -636,6 +637,613 @@
         });
     }
 
+    // --- médias : images et sons envoyés par le serveur (jamais chargés depuis un autre site) -------------
+    var MIME_OK = /^(image\/(png|jpeg|gif)|audio\/(mpeg|ogg|wav|mp4))$/;
+    var media = {};            // clé → { h, url, waiters, asking, parts, got, err, errAt }
+    var mediaAsk = [], mediaAskTimer = null;
+    var idb = null, idbWait = null;
+
+    function idbOpen(cb) {
+        if (idb) return cb(idb);
+        if (idbWait === false) return cb(null);
+        if (idbWait) { idbWait.push(cb); return; }
+        idbWait = [cb];
+        var finished = false;
+        var done = function (db) {
+            if (finished) return;
+            finished = true;
+            var w = idbWait;
+            idb = db;
+            idbWait = db ? null : false;
+            w.forEach(function (f) { try { f(db); } catch (e) { /* rien */ } });
+        };
+        // certains navigateurs (navigation privée, page locale) ne répondent jamais : on s'en passe
+        setTimeout(function () { done(null); }, 1500);
+        try {
+            var r = window.indexedDB.open('roomscript-media', 1);
+            r.onupgradeneeded = function () { r.result.createObjectStore('m'); };
+            r.onsuccess = function () { done(r.result); };
+            r.onerror = function () { done(null); };
+            r.onblocked = function () { done(null); };
+        } catch (e) {
+            done(null);
+        }
+    }
+
+    function idbGet(h, cb) {
+        var answered = false;
+        var once = function (v) {
+            if (answered) return;
+            answered = true;
+            cb(v);
+        };
+        setTimeout(function () { once(null); }, 2500);
+        idbOpen(function (db) {
+            if (!db) return once(null);
+            try {
+                var q = db.transaction('m').objectStore('m').get(h);
+                q.onsuccess = function () { once(q.result instanceof Blob ? q.result : null); };
+                q.onerror = function () { once(null); };
+            } catch (e) {
+                once(null);
+            }
+        });
+    }
+
+    function idbPut(h, blob) {
+        idbOpen(function (db) {
+            if (!db) return;
+            try { db.transaction('m', 'readwrite').objectStore('m').put(blob, h); } catch (e) { /* quota : tant pis */ }
+        });
+    }
+
+    function flushAsk() {
+        mediaAskTimer = null;
+        while (mediaAsk.length) send({ a: 'media', k: mediaAsk.splice(0, 20) });
+    }
+
+    function mediaDone(e, url, err) {
+        e.asking = false;
+        var w = e.waiters;
+        e.waiters = [];
+        w.forEach(function (f) { try { f(url, err); } catch (x) { /* rien */ } });
+    }
+
+    function mediaReady(e, blob, h) {
+        if (e.url) { try { URL.revokeObjectURL(e.url); } catch (x) { /* rien */ } }
+        e.h = h;
+        e.url = URL.createObjectURL(blob);
+        e.err = null;
+        mediaDone(e, e.url, null);
+    }
+
+    /** cb(url) quand le média est là, cb(null, erreur) sinon. ref = { m: clé, h: empreinte (si connue) } */
+    function getMedia(ref, cb) {
+        if (!ref || typeof ref.m !== 'string') return cb(null, 'aucun');
+        var e = media[ref.m];
+        if (e && e.url && (!ref.h || e.h === ref.h)) return cb(e.url);
+        if (!e) e = media[ref.m] = { h: null, url: null, waiters: [], asking: false, parts: null, got: 0, err: null, errAt: 0 };
+        if (e.err && !e.asking && Date.now() - e.errAt < 30000) return cb(null, e.err);
+        e.waiters.push(cb);
+        if (e.asking) return;
+        e.asking = true;
+        e.err = null;
+        var ask = function () {
+            mediaAsk.push(ref.m);
+            if (!mediaAskTimer) mediaAskTimer = setTimeout(flushAsk, 40);
+        };
+        if (ref.h) {
+            idbGet(ref.h, function (blob) {
+                if (blob) mediaReady(e, blob, ref.h);
+                else ask();
+            });
+        } else {
+            ask();
+        }
+    }
+
+    function onMediaMsg(d) {
+        var e = media[d.k];
+        if (!e || !e.asking) return;
+        if (d.err) {
+            e.err = String(d.err);
+            e.errAt = Date.now();
+            e.parts = null;
+            mediaDone(e, null, e.err);
+            return;
+        }
+        if (typeof d.n !== 'number' || d.n < 1 || d.n > 400 || typeof d.i !== 'number' || d.i < 0 || d.i >= d.n) return;
+        if (!e.parts || e.parts.length !== d.n || e.ph !== d.h) {
+            e.parts = new Array(d.n);
+            e.ph = d.h;
+            e.got = 0;
+        }
+        if (e.parts[d.i] == null) {
+            e.parts[d.i] = String(d.s || '');
+            e.got++;
+        }
+        if (e.got < d.n) return;
+        var b64 = e.parts.join('');
+        e.parts = null;
+        try {
+            var bin = atob(b64), arr = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            var blob = new Blob([arr], { type: MIME_OK.test(d.mime) ? d.mime : 'application/octet-stream' });
+            if (typeof d.h === 'string') idbPut(d.h, blob);
+            mediaReady(e, blob, d.h);
+        } catch (x) {
+            e.err = 'illisible';
+            e.errAt = Date.now();
+            mediaDone(e, null, e.err);
+        }
+    }
+
+    // --- styles des panneaux et effets ------------------------------------------------------------
+    var COLOR_OK = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20})$/;
+
+    function col(c, dflt) {
+        return typeof c === 'string' && COLOR_OK.test(c) ? c : dflt;
+    }
+
+    function injectStyles() {
+        if (document.getElementById('roomscript-styles')) return;
+        var st = document.createElement('style');
+        st.id = 'roomscript-styles';
+        st.textContent = [
+            '@keyframes rs-pop{from{transform:scale(.85);opacity:0}to{transform:scale(1);opacity:1}}',
+            '@keyframes rs-shake{0%,100%{transform:translate(0,0)}10%{transform:translate(-8px,3px)}20%{transform:translate(7px,-4px)}30%{transform:translate(-6px,-3px)}40%{transform:translate(6px,4px)}50%{transform:translate(-4px,2px)}60%{transform:translate(4px,-2px)}70%{transform:translate(-3px,1px)}80%{transform:translate(2px,-1px)}90%{transform:translate(-1px,1px)}}',
+            '@keyframes rs-banner{0%{transform:translate(-50%,-50%) scale(.6);opacity:0}12%{transform:translate(-50%,-50%) scale(1.06);opacity:1}20%{transform:translate(-50%,-50%) scale(1)}85%{opacity:1}100%{transform:translate(-50%,-50%) scale(1);opacity:0}}',
+            '.rs-panel button.rs-btn{cursor:pointer;border:0;border-radius:8px;padding:8px 12px;font:bold 13px/1.2 Ubuntu,Arial,sans-serif;color:#fff;box-shadow:0 2px 0 rgba(0,0,0,.35);transition:transform .08s,filter .15s}',
+            '.rs-panel button.rs-btn:hover{filter:brightness(1.15)}',
+            '.rs-panel button.rs-btn:active{transform:translateY(1px)}',
+            '.rs-panel button.rs-wrap{cursor:pointer;background:none;border:0;padding:0;border-radius:12px;transition:transform .12s,box-shadow .12s;color:inherit;font:inherit}',
+            '.rs-panel button.rs-wrap:hover{transform:translateY(-3px);box-shadow:0 0 0 3px rgba(255,230,120,.8)}',
+            '.rs-panel button:disabled{opacity:.6;cursor:default}',
+            '.rs-flip{perspective:700px}',
+            '.rs-flip-in{position:relative;transition:transform .7s cubic-bezier(.2,.8,.2,1);transform-style:preserve-3d}',
+            '.rs-face{backface-visibility:hidden;-webkit-backface-visibility:hidden}',
+            '.rs-back{position:absolute;inset:0;transform:rotateY(180deg);backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:10px;border:2px solid #c9a227;'
+                + 'background:repeating-linear-gradient(45deg,#3b2a6b 0 10px,#2c1f52 10px 20px);display:flex;align-items:center;'
+                + 'justify-content:center;font:bold 42px/1 Georgia,serif;color:#e8cf6a;text-shadow:0 2px 4px #000}'
+        ].join('\n');
+        document.head.appendChild(st);
+    }
+
+    // --- panneaux ---------------------------------------------------------------------------------
+    var panels = {};   // id → { root, room }
+    var panelZ = 480;
+
+    function closePanel(id) {
+        var p = panels[id];
+        if (!p) return;
+        delete panels[id];
+        if (p.timer) clearInterval(p.timer);
+        p.root.remove();
+    }
+
+    function closePanels(room) {
+        Object.keys(panels).forEach(function (id) {
+            if (room == null || panels[id].room === room) closePanel(id);
+        });
+    }
+
+    var FONT = { petit: '12px', normal: '14px', grand: 'bold 18px', titre: 'bold 24px' };
+
+    function mediaBox(ref, emoji, css, emojiSize) {
+        var box = el('div', css + ';display:flex;align-items:center;justify-content:center;overflow:hidden');
+        if (ref) {
+            box.appendChild(el('span', 'font-size:22px;opacity:.5', '⏳'));
+            getMedia(ref, function (url, err) {
+                box.textContent = '';
+                if (!url) {
+                    box.appendChild(el('span', 'font-size:12px;opacity:.7;text-align:center', '🖼 ' + (err || 'indisponible')));
+                    return;
+                }
+                var img = el('img', 'max-width:100%;max-height:100%;object-fit:contain;display:block');
+                img.alt = '';
+                img.draggable = false;
+                img.src = url;
+                box.appendChild(img);
+            });
+        } else if (emoji) {
+            box.appendChild(el('span', 'font-size:' + (emojiSize || 56) + 'px;line-height:1', emoji));
+        }
+        return box;
+    }
+
+    var figureImgs = {};
+
+    function renderFigure(f, cb) {
+        if (figureImgs[f]) return cb(figureImgs[f].cloneNode());
+        var use = function (res) {
+            if (!res || !res.getImage) return;
+            Promise.resolve(res.getImage()).then(function (img) {
+                if (!img) return;
+                figureImgs[f] = img;
+                cb(img.cloneNode());
+            }).catch(function () { /* rien */ });
+        };
+        try {
+            var eng = api.getRoomEngine();
+            var listener = { imageReady: function (r) { use(r); }, imageFailed: function () { /* rien */ } };
+            var r = eng.getGenericRoomObjectImage('user', f, { x: 90, y: 0, z: 0 }, 64, listener, 0, null, null, -1, -1, 'std');
+            if (r && r.data) use(r);
+        } catch (e) { /* client sans rendu d'avatar : on garde l'icône */ }
+    }
+
+    function renderItem(it, ctx) {
+        if (!it || typeof it.k !== 'string') return null;
+        switch (it.k) {
+            case 'ligne': {
+                var size = typeof it.px === 'number' ? it.px + 'px' : (FONT[it.s] || FONT.normal);
+                var d = el('div', 'font:' + size + '/1.35 Ubuntu,Arial,sans-serif;white-space:pre-wrap;word-break:break-word;'
+                    + (it.s === 'titre' ? 'text-align:center;' : '') + 'color:' + col(it.c, 'inherit'), it.t || '');
+                return d;
+            }
+            case 'carte': {
+                var accent = col(it.c, '#8b7bff');
+                var card = el('div', (ctx.inRow ? 'flex:0 1 128px;min-width:92px;' : '') + 'width:' + (ctx.inRow ? '128px' : '100%') + ';box-sizing:border-box;display:flex;flex-direction:column;'
+                    + 'align-items:center;gap:6px;padding:8px;border-radius:10px;border:2px solid ' + accent + ';'
+                    + 'background:linear-gradient(180deg,#3a3f5c,#24283a);box-shadow:0 4px 14px rgba(0,0,0,.45);text-align:center');
+                card.className = 'rs-face';
+                card.appendChild(mediaBox(it.img, it.e, 'width:100%;height:' + (ctx.inRow ? '120px' : '170px')
+                    + ';border-radius:8px;background:rgba(0,0,0,.28)', ctx.inRow ? 52 : 72));
+                card.appendChild(el('div', 'font:bold 15px/1.2 Ubuntu,Arial,sans-serif;color:' + accent, it.t || ''));
+                if (it.d) card.appendChild(el('div', 'font:12px/1.35 Ubuntu,Arial,sans-serif;color:#d6d8e6;white-space:pre-wrap', it.d));
+                if (!ctx.flip) return card;
+                var outer = el('div', ctx.inRow ? 'flex:0 1 128px;min-width:92px' : 'width:100%');
+                card.style.width = '100%';
+                outer.className = 'rs-flip';
+                var inner = el('div', 'transform:rotateY(180deg)');
+                inner.className = 'rs-flip-in';
+                var back = el('div', '', '?');
+                back.className = 'rs-back';
+                inner.append(card, back);
+                outer.appendChild(inner);
+                var delay = 350 + (ctx.flipN++) * 260;
+                setTimeout(function () { inner.style.transform = 'rotateY(0deg)'; }, delay);
+                return outer;
+            }
+            case 'image':
+                return mediaBox(it.img, it.e, 'width:' + (it.w ? it.w + 'px' : '100%') + ';max-width:100%;min-height:40px;'
+                    + (it.w ? '' : 'max-height:260px;') + 'margin:0 auto', 48);
+            case 'bouton': {
+                var b;
+                if (it.in) {
+                    b = el('button', '');
+                    b.className = 'rs-wrap';
+                    var inner2 = renderItem(it.in, ctx);
+                    if (inner2) b.appendChild(inner2);
+                } else {
+                    b = el('button', 'background:' + col(it.c, '#4f7cff') + ';width:' + (ctx.inRow ? 'auto' : '100%'), it.t || '');
+                    b.className = 'rs-btn';
+                }
+                b.type = 'button';
+                b.addEventListener('click', function () { ctx.choose(it.n, it.l || it.t || ''); });
+                ctx.buttons.push(b);
+                return b;
+            }
+            case 'rangee': {
+                var row = el('div', 'display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:stretch');
+                var sub = Object.create(ctx);
+                sub.inRow = true;
+                (it.items || []).forEach(function (c) {
+                    var e = renderItem(c, sub);
+                    if (e) row.appendChild(e);
+                });
+                return row;
+            }
+            case 'jauge': {
+                var r = it.m > 0 ? Math.max(0, Math.min(1, it.v / it.m)) : 0;
+                var g = el('div', 'display:flex;flex-direction:column;gap:3px;min-width:120px;flex:1');
+                var v = Math.round(it.v * 10) / 10, m = Math.round(it.m * 10) / 10;
+                g.appendChild(el('div', 'font:bold 12px Ubuntu,Arial,sans-serif;display:flex;justify-content:space-between', ''));
+                g.lastChild.append(el('span', '', it.t || ''), el('span', 'opacity:.8', v + ' / ' + m));
+                var track = el('div', 'height:10px;background:#11131c;border:1px solid #000;border-radius:5px;overflow:hidden');
+                track.appendChild(el('div', 'height:100%;width:' + Math.round(r * 100) + '%;background:' + col(it.c, barColor(r))));
+                g.appendChild(track);
+                return g;
+            }
+            case 'minuteur': {
+                var end = Date.now() + (+it.s || 0) * 1000;
+                var t = el('div', 'font:bold 22px/1 Ubuntu,Arial,sans-serif;text-align:center;letter-spacing:1px');
+                var tick = function () {
+                    var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+                    t.textContent = (it.t ? it.t + ' ' : '⏱ ') + Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2);
+                    t.style.color = left <= 5 ? '#ff6b6b' : '#ffe27a';
+                };
+                tick();
+                ctx.ticks.push(tick);
+                return t;
+            }
+            case 'avatar': {
+                var box = el('div', 'display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px');
+                var holder = el('div', 'width:64px;height:112px;display:flex;align-items:flex-end;justify-content:center;font-size:40px', '👤');
+                box.appendChild(holder);
+                if (it.t) box.appendChild(el('div', 'font:bold 12px Ubuntu,Arial,sans-serif;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', it.t));
+                if (it.f) renderFigure(it.f, function (img) {
+                    holder.textContent = '';
+                    img.style.cssText = 'max-width:64px;max-height:112px';
+                    holder.appendChild(img);
+                });
+                return box;
+            }
+        }
+        return null;
+    }
+
+    function showPanel(d) {
+        if (typeof d.id !== 'string') return;
+        closePanel(d.id);
+        if (d.close || d.room !== currentRoomId()) return;
+        injectStyles();
+        var opts = {};
+        (d.opts || []).forEach(function (o) { opts[o] = true; });
+        var width = opts.large ? 560 : opts.etroit ? 260 : 380;
+        var wrap = el('div', 'position:fixed;inset:0;z-index:' + (++panelZ) + ';display:flex;justify-content:center;padding:70px 10px 90px;'
+            + 'box-sizing:border-box;align-items:' + (opts.haut ? 'flex-start' : opts.bas ? 'flex-end' : 'center') + ';'
+            + (opts.modal ? 'background:rgba(0,0,0,.45);pointer-events:auto' : 'pointer-events:none'));
+        var box = el('div', 'pointer-events:auto;width:' + width + 'px;max-width:100%;max-height:100%;display:flex;flex-direction:column;'
+            + 'background:linear-gradient(180deg,#2d3149,#1b1e2e);color:#f2f2f7;border:2px solid rgba(255,255,255,.2);border-radius:12px;'
+            + 'box-shadow:0 12px 40px rgba(0,0,0,.6);font:14px/1.35 Ubuntu,Arial,sans-serif;animation:rs-pop .18s ease-out');
+        box.className = 'rs-panel';
+        var head = el('div', 'display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.12);cursor:move;user-select:none');
+        head.appendChild(el('div', 'flex:1;font:bold 15px/1.2 Ubuntu,Arial,sans-serif;text-align:center', d.title || ''));
+        var choose = function (n, label) {
+            if (!panels[d.id] || panels[d.id].root !== wrap) return;
+            send({ a: 'menu', id: d.id, i: n, l: String(label).slice(0, 200) });
+            if (!opts.garder) closePanel(d.id);
+            else ctx.buttons.forEach(function (b) {
+                b.disabled = true;
+                setTimeout(function () { b.disabled = false; }, 400);
+            });
+        };
+        if (!opts.fixe) {
+            var x = el('button', 'background:none;border:0;color:#fff;font:bold 18px/1 Arial;cursor:pointer;padding:0 4px;opacity:.8', '×');
+            x.type = 'button';
+            x.title = 'Fermer';
+            x.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+            x.addEventListener('click', function () { choose(0, 'fermer'); closePanel(d.id); });
+            head.appendChild(x);
+        }
+        var body = el('div', 'display:flex;flex-direction:column;gap:8px;padding:10px;overflow:auto');
+        var ctx = { inRow: false, flip: !!opts.retourner, flipN: 0, buttons: [], ticks: [], choose: choose };
+        (d.items || []).forEach(function (it) {
+            var e = renderItem(it, ctx);
+            if (e) body.appendChild(e);
+        });
+        box.append(head, body);
+        wrap.appendChild(box);
+        // déplacer le panneau en tirant son titre
+        var dx = 0, dy = 0;
+        head.addEventListener('mousedown', function (e) {
+            var sx = e.clientX - dx, sy = e.clientY - dy;
+            var move = function (ev) {
+                dx = ev.clientX - sx;
+                dy = ev.clientY - sy;
+                box.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+            };
+            var up = function () {
+                document.removeEventListener('mousemove', move);
+                document.removeEventListener('mouseup', up);
+            };
+            document.addEventListener('mousemove', move);
+            document.addEventListener('mouseup', up);
+        });
+        // les touches tapées dans un panneau ne font pas marcher l'avatar
+        ['keydown', 'keyup', 'keypress'].forEach(function (t) { box.addEventListener(t, function (e) { e.stopPropagation(); }); });
+        document.body.appendChild(wrap);
+        var p = { root: wrap, room: d.room, timer: null };
+        if (ctx.ticks.length) p.timer = setInterval(function () { ctx.ticks.forEach(function (f) { f(); }); }, 250);
+        panels[d.id] = p;
+    }
+
+    // --- voile, flash, secousse, bannière -----------------------------------------------------------
+    var veilEl = null, veilKey = '', overlayVeilKey = '', bannerEl = null, bannerTimer = null;
+
+    function setVeil(v) {
+        var key = v ? JSON.stringify([v.c, v.o]) : '';
+        var fade = v && typeof v.fade === 'number' ? v.fade : 1;
+        if (key === veilKey) return;
+        veilKey = key;
+        if (!veilEl || !document.body.contains(veilEl)) {
+            veilEl = el('div', 'position:fixed;inset:0;z-index:35;pointer-events:none;opacity:0');
+            document.body.appendChild(veilEl);
+        }
+        veilEl.style.transition = 'opacity ' + fade + 's ease, background-color ' + fade + 's ease';
+        if (v) veilEl.style.backgroundColor = col(v.c, '#000');
+        // reflow pour que la transition parte
+        void veilEl.offsetWidth;
+        veilEl.style.opacity = v ? String(Math.max(0, Math.min(1, +v.o || 0))) : '0';
+    }
+
+    function flash(c, d) {
+        var f = el('div', 'position:fixed;inset:0;z-index:36;pointer-events:none;opacity:.85;background:' + col(c, '#fff')
+            + ';transition:opacity ' + (d || 0.5) + 's ease-out');
+        document.body.appendChild(f);
+        requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.opacity = '0'; }); });
+        setTimeout(function () { f.remove(); }, (d || 0.5) * 1000 + 100);
+    }
+
+    function shake(force) {
+        injectStyles();
+        var target = null, best = 0;
+        document.querySelectorAll('canvas').forEach(function (c) {
+            var a = c.clientWidth * c.clientHeight;
+            if (a > best) { best = a; target = c; }
+        });
+        if (!target) return;
+        var ms = 250 + 150 * (force || 2);
+        target.style.animation = 'none';
+        void target.offsetWidth;
+        target.style.animation = 'rs-shake ' + ms + 'ms linear';
+        setTimeout(function () { target.style.animation = ''; }, ms + 50);
+    }
+
+    function banner(text, secs, c) {
+        injectStyles();
+        if (bannerEl) bannerEl.remove();
+        if (bannerTimer) clearTimeout(bannerTimer);
+        bannerEl = el('div', 'position:fixed;left:50%;top:22%;z-index:650;pointer-events:none;white-space:pre;text-align:center;'
+            + 'font:bold 46px/1.15 Georgia,"Times New Roman",serif;letter-spacing:2px;color:' + col(c, '#fff3c4') + ';'
+            + 'text-shadow:0 0 18px rgba(0,0,0,.9),0 3px 6px #000;animation:rs-banner ' + secs + 's ease forwards', text);
+        document.body.appendChild(bannerEl);
+        var mine = bannerEl;
+        bannerTimer = setTimeout(function () { mine.remove(); if (bannerEl === mine) bannerEl = null; }, secs * 1000 + 100);
+    }
+
+    // --- sons et musique ------------------------------------------------------------------------------
+    var muted = false;
+    try { muted = window.localStorage.getItem('roomscript-muted') === '1'; } catch (e) { /* rien */ }
+    var music = null, musicKey = '', overlayMusicKey = '', sounds = [], blocked = false, soundBtn = null;
+
+    function volumeOf(a) {
+        return muted ? 0 : Math.max(0, Math.min(1, a.rsVolume || 0));
+    }
+
+    function tryPlay(a) {
+        var p;
+        try { p = a.play(); } catch (e) { p = null; }
+        if (p && p.catch) p.catch(function (err) {
+            if (err && err.name === 'NotAllowedError') { blocked = true; showSoundBtn(); }
+        });
+    }
+
+    function showSoundBtn() {
+        if (!soundBtn || !document.body.contains(soundBtn)) {
+            soundBtn = el('button', 'position:fixed;right:14px;bottom:86px;z-index:475;border:2px solid rgba(255,255,255,.3);border-radius:18px;'
+                + 'background:rgba(20,22,34,.85);color:#fff;font:bold 13px Ubuntu,Arial,sans-serif;padding:6px 12px;cursor:pointer');
+            soundBtn.type = 'button';
+            soundBtn.addEventListener('click', function () {
+                if (blocked) {
+                    blocked = false;
+                    if (music) tryPlay(music);
+                } else {
+                    muted = !muted;
+                    try { window.localStorage.setItem('roomscript-muted', muted ? '1' : '0'); } catch (e) { /* rien */ }
+                    if (music) music.volume = volumeOf(music);
+                    sounds.forEach(function (s) { s.volume = volumeOf(s); });
+                }
+                showSoundBtn();
+            });
+            document.body.appendChild(soundBtn);
+        }
+        soundBtn.textContent = blocked ? '🔊 Activer le son' : muted ? '🔇' : '🔊';
+        soundBtn.title = blocked ? 'Ton navigateur attend un clic pour jouer le son' : muted ? 'Remettre le son' : 'Couper le son';
+    }
+
+    function hideSoundBtn() {
+        if (soundBtn) soundBtn.remove();
+        soundBtn = null;
+    }
+
+    // le premier clic dans la page débloque le son (règle des navigateurs)
+    document.addEventListener('pointerdown', function () {
+        if (!blocked) return;
+        blocked = false;
+        if (music) tryPlay(music);
+        if (soundBtn) showSoundBtn();
+    }, true);
+
+    function playSound(d) {
+        var room = d.room;
+        getMedia(d.snd, function (url) {
+            if (!url || currentRoomId() !== room) return;
+            var a = new Audio(url);
+            a.rsVolume = typeof d.v === 'number' ? d.v : 1;
+            a.volume = volumeOf(a);
+            sounds.push(a);
+            while (sounds.length > 8) sounds.shift().pause();
+            a.addEventListener('ended', function () {
+                var i = sounds.indexOf(a);
+                if (i >= 0) sounds.splice(i, 1);
+            });
+            tryPlay(a);
+            showSoundBtn();
+        });
+    }
+
+    function fadeOut(a) {
+        var v = a.volume;
+        var t = setInterval(function () {
+            v -= 0.08;
+            if (v <= 0) {
+                clearInterval(t);
+                a.pause();
+                return;
+            }
+            a.volume = v;
+        }, 60);
+    }
+
+    function setMusic(d) {
+        var key = d && d.snd ? JSON.stringify([d.snd.m, d.v]) : '';
+        if (key === musicKey) return;
+        musicKey = key;
+        if (music) {
+            fadeOut(music);
+            music = null;
+        }
+        if (!key) return;
+        var room = d.room;
+        getMedia(d.snd, function (url) {
+            if (!url || musicKey !== key || currentRoomId() !== room) return;
+            var a = new Audio(url);
+            a.loop = true;
+            a.rsVolume = typeof d.v === 'number' ? d.v : 1;
+            a.volume = 0;
+            music = a;
+            tryPlay(a);
+            var target = volumeOf(a), v = 0;
+            var t = setInterval(function () {
+                if (music !== a) { clearInterval(t); return; }
+                v = Math.min(volumeOf(a), v + 0.05);
+                a.volume = v;
+                if (v >= target || muted) clearInterval(t);
+            }, 80);
+            showSoundBtn();
+        });
+    }
+
+    function stopSounds() {
+        sounds.forEach(function (s) { s.pause(); });
+        sounds = [];
+        musicKey = '';
+        if (music) fadeOut(music);
+        music = null;
+        hideSoundBtn();
+    }
+
+    function onFx2(d) {
+        if (d.room !== currentRoomId()) return;
+        switch (d.kind) {
+            case 'voile': setVeil(d.off ? null : d); break;
+            case 'flash': flash(d.c, d.d); break;
+            case 'secouer': shake(d.f); break;
+            case 'banniere': banner(String(d.x || ''), Math.max(0.5, Math.min(30, +d.d || 3)), d.c); break;
+            case 'son': playSound(d); break;
+            case 'musique': setMusic(d.off ? null : d); break;
+        }
+    }
+
+    /** Le script s'arrête ou le joueur change de room : tout ce qu'il affichait disparaît. */
+    function resetFx(room) {
+        closePanels(room);
+        setVeil(null);
+        overlayVeilKey = '';
+        overlayMusicKey = '';
+        stopSounds();
+        if (bannerEl) bannerEl.remove();
+        bannerEl = null;
+    }
+
+    var watchedRoom = null;
+    setInterval(function () {
+        var r = currentRoomId();
+        if (watchedRoom !== null && r !== watchedRoom) resetFx(null);
+        watchedRoom = r;
+    }, 500);
+
     function onMessage(data) {
         if (!data || typeof data.t !== 'string') return;
         if (data.t === 'fx') {
@@ -649,6 +1257,35 @@
         if (data.t === 'overlay') {
             overlay = { room: data.room, hud: data.hud || '', bars: data.bars || [], keys: !!data.keys };
             renderOverlay();
+            if (data.room === currentRoomId()) {
+                // voile et musique de toute la room : appliqués seulement quand ils changent
+                var vk = data.veil ? JSON.stringify(data.veil) : '';
+                if (vk !== overlayVeilKey) {
+                    overlayVeilKey = vk;
+                    setVeil(data.veil || null);
+                }
+                var mk = data.music ? JSON.stringify(data.music) : '';
+                if (mk !== overlayMusicKey) {
+                    overlayMusicKey = mk;
+                    setMusic(data.music || null);
+                }
+            }
+            return;
+        }
+        if (data.t === 'panel') {
+            showPanel(data);
+            return;
+        }
+        if (data.t === 'fx2') {
+            onFx2(data);
+            return;
+        }
+        if (data.t === 'media') {
+            onMediaMsg(data);
+            return;
+        }
+        if (data.t === 'reset') {
+            resetFx(data.room);
             return;
         }
         if (data.t === 'open') {

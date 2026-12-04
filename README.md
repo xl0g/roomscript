@@ -27,6 +27,10 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
   clavier, choix dans un menu, minuteries.
 - **Des actions** : messages, téléportation, effets, états des furnis, déplacement, bots qui marchent, barres de vie
   et étiquettes au-dessus des objets, bandeau en haut de l'écran, projectiles animés, fenêtres de choix.
+- **Une vraie interface de jeu** : panneaux privés avec cartes illustrées (qui peuvent se retourner), images,
+  portraits d'avatars cliquables, boutons, jauges, comptes à rebours ; voile sur l'écran (la nuit), flash, secousse,
+  grands titres, sons et musique. Les joueurs n'écrivent **ni HTML ni JavaScript** : le script décrit, le client dessine
+  avec ses propres composants.
 - **Une logique complète** : variables (globales, locales, par joueur, par bot), listes, boucles, fonctions,
   `attendre`.
 - **Construction par script** : `remplir(zone, "bb_patch1")` pose toute une grille de furnis temporaires, sans
@@ -53,6 +57,7 @@ ce que son rang lui permet ailleurs dans l'hôtel.
 | Clé | Effet sur RoomScript | Valeur par défaut |
 |---|---|---|
 | `acc_roomscript` | Écrire, enregistrer et lancer des scripts. Il faut l'avoir **et** être propriétaire de la room (ou avoir des droits dedans). Le script d'une room ne se lance pas si le rang du propriétaire ne l'a pas. | créée au premier lancement, **tous les rangs** |
+| `acc_roomscript_media` | Ajouter des images et des sons à la bibliothèque de l'hôtel (`:script image nom https://…`, `:script son nom https://…`, `:script media supprimer img:nom`), et utiliser des adresses `https://…` directement dans les scripts de ses rooms. Sans elle, un script n'utilise que la bibliothèque (`"img:nom"`, `"son:nom"`) ou des emoji. | créée au premier lancement, **mêmes rangs que `acc_ads_background`** (les fonds de room à image externe), sinon le rang le plus haut seulement |
 | `cmd_enable` | Le script peut donner n'importe quel effet non bloqué, comme le ferait `:enable`. | celle de l'hôtel |
 | `acc_unlimited_bots` | Jusqu'à 60 bots par script au lieu de `roomscript.bots.max`. | celle de l'hôtel |
 | `acc_floorplan_editor` | Pas utilisée par le plugin, mais nécessaire pour coller dans l'éditeur de plan un plan écrit par une IA. | staff seulement en général |
@@ -85,9 +90,30 @@ s'échangent pas et disparaissent quand le script s'arrête : rien n'est créé 
 |---|---|---|
 | `roomscript.bots.max` | bots au plus par script (sans `acc_unlimited_bots`) | 40 |
 
+### Images et sons : comment ils arrivent aux joueurs
+
+Le navigateur des joueurs ne contacte **jamais** le site d'origine d'une image ou d'un son :
+
+- le **serveur** télécharge le fichier une fois (http/https, ports 80 et 443, 3 redirections au plus) et refuse toute
+  adresse du réseau interne ou de la machine (127.0.0.1, 10.x, 172.16-31.x, 192.168.x, 169.254.x, IPv6 locales…),
+  à l'aller comme après chaque redirection ;
+- une **image** (PNG, JPG ou GIF) est décodée, sa taille lue avant (8000 px et 25 Mpx au plus), puis **réencodée** au
+  plus en 512 px de côté : ce qui arrive au client est une image propre, sans rien d'autre dedans. Un GIF animé de
+  moins de 1 Mo et 512 px garde son animation ;
+- un **son** (MP3, OGG, WAV ou M4A, 2 Mo au plus) est reconnu à ses premiers octets ;
+- le fichier est gardé en base (`roomscript_media`) : il reste affiché même si le lien d'origine disparaît (lien
+  Discord expiré…). Un staff le retire avec `:script media supprimer img:nom`, il disparaît alors de tous les scripts ;
+- il passe par le canal du plugin, en morceaux, et le navigateur le garde en cache (IndexedDB) : il n'est envoyé
+  qu'une fois par joueur. Au plus 24 Mo par minute et par joueur ;
+- un client ne peut demander que les médias de la bibliothèque et les adresses que le script de **sa** room affiche.
+
+Tout ce qu'affiche un panneau est du texte (jamais du HTML) ; les couleurs sont vérifiées (`#rrggbb` ou un nom) ; les
+images ne viennent que du serveur.
+
 ### Garde-fous techniques (pour tout le monde, staff compris)
 
-200 000 instructions d'affilée sans `attendre`, 300 blocs en cours par room, 40 messages par seconde, 1 000 furnis
+200 000 instructions d'affilée sans `attendre`, 300 blocs en cours par room, 40 messages par seconde, 120 panneaux ou
+effets par seconde (un panneau fait 15 000 caractères et 80 éléments au plus), 1 000 furnis
 posés par room, une touche de clavier par 0,1 s par joueur, et des scripts de 100 000 caractères au plus. Les bots et
 furnis d'un script sont retirés quand il s'arrête ou que la room se décharge.
 

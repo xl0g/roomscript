@@ -28,13 +28,19 @@ final class Checker {
             Map.entry("parler", 1), Map.entry("tp", 1), Map.entry("marcher", 1), Map.entry("effet", 1),
             Map.entry("basculer", 1), Map.entry("etat", 2), Map.entry("deplacer", 2), Map.entry("supprimer", 1),
             Map.entry("barre", 1), Map.entry("etiquette", 1), Map.entry("projectile", 2), Map.entry("menu", 3),
-            Map.entry("verifier", 1));
+            Map.entry("verifier", 1), Map.entry("panneau", 2), Map.entry("voile", 1), Map.entry("banniere", 1),
+            Map.entry("son", 1), Map.entry("musique", 1));
 
     private final Program prog;
     private final Set<String> roomTags;
     private final List<Diag> out = new ArrayList<>();
     private final Set<String> defined = new HashSet<>(SPECIALS);
     private final Set<String> reported = new HashSet<>();
+
+    /** Les images et sons de la bibliothèque (« img:nom », « son:nom ») ; null : on ne vérifie pas. */
+    private Set<String> media;
+    /** Le propriétaire peut-il utiliser des images et sons par adresse (https://…) ? null : on ne vérifie pas. */
+    private Boolean urlsAllowed;
 
     private Checker(Program prog, Set<String> roomTags) {
         this.prog = prog;
@@ -43,9 +49,29 @@ final class Checker {
 
     /** roomTags : les tags de la room (null : on ne vérifie pas les tags). */
     static List<Diag> check(Program prog, Set<String> roomTags) {
+        return check(prog, roomTags, null, null);
+    }
+
+    static List<Diag> check(Program prog, Set<String> roomTags, Set<String> media, Boolean urlsAllowed) {
         Checker c = new Checker(prog, roomTags);
+        c.media = media;
+        c.urlsAllowed = urlsAllowed;
         c.run();
         return c.out;
+    }
+
+    private static final java.util.regex.Pattern MEDIA_REF = java.util.regex.Pattern.compile("(img|son):[a-z0-9_]{1,32}");
+
+    private void mediaLiteral(String v, int line) {
+        String low = v.trim().toLowerCase(java.util.Locale.ROOT);
+        if (media != null && MEDIA_REF.matcher(low).matches() && !media.contains(low) && reported.add("media:" + low))
+            out.add(new Diag(line, false, "« " + low + " » n'est pas dans la bibliothèque d'images et de sons (« :script media » "
+                    + "pour la liste ; un staff l'ajoute avec « :script " + (low.startsWith("img") ? "image" : "son") + " "
+                    + low.substring(4) + " https://… »)"));
+        if (Boolean.FALSE.equals(urlsAllowed) && (low.startsWith("https://") || low.startsWith("http://"))
+                && !low.contains(" ") && reported.add("url:" + low))
+            out.add(new Diag(line, false, "si c'est une image ou un son : les adresses https:// sont réservées aux rangs qui ont "
+                    + "la permission " + Policy.MEDIA_PERMISSION + " ; utilise la bibliothèque (« img:nom », « son:nom »)"));
     }
 
     private void run() {
@@ -182,6 +208,7 @@ final class Checker {
             case Interp in -> {
                 for (Expr p : in.parts()) expr(p, ctx);
             }
+            case Str st -> mediaLiteral(st.v(), st.line());
             case ListLit l -> {
                 for (Expr x : l.items()) expr(x, ctx);
             }
