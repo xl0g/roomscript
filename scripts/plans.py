@@ -101,7 +101,7 @@ def panneau():
 
 
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
-         "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema}
+         "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)

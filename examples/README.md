@@ -23,6 +23,7 @@ assez). Si une couleur s'affiche mal sur ton hôtel, change les nombres de coule
 | 🐺 Loup-garou | [`loup_garou.rs`](loup_garou.rs) | [`loup_garou.txt`](../maps/loup_garou.txt) | `!lg` pour s'inscrire, `!start` ; rôles, nuits et votes dans des fenêtres privées ; place ronde, jour/nuit, cimetière | 4-18 |
 | 🔢 2048 | [`jeu_2048.rs`](jeu_2048.rs) | [`jeu_2048.txt`](../maps/jeu_2048.txt) | dalle « ▶ 2048 », flèches ; `!reset` pour abandonner | 1 |
 | 🎬 Cinéma ASCII | [`cinema_magie.rs`](cinema_magie.rs) | [`cinema_magie.txt`](../maps/cinema_magie.txt) | séance en boucle de 13 scènes dès qu'il y a quelqu'un (fusée, aquarium, ville la nuit, canard, bonhomme de neige, alien, smiley, compte à rebours, cœur, balle, plasma, feux d'artifice, ton film) ; `!film` relance ; dessins générés par [`../scripts/ascii_cinema.py`](../scripts/ascii_cinema.py) | — |
+| 🏓 Pong 1 contre 1 | [`pong.rs`](pong.rs) | [`pong.txt`](../maps/pong.txt) | dalles « Joueur 1 » / « Joueur 2 » (ou « Contre l'ordi »), flèches ↑ ↓ ; premier à 5 ; `!reset` | 2 (ou 1 contre l'ordi) |
 | 💡 Panneau défilant | [`panneau.rs`](panneau.rs) | [`panneau.txt`](../maps/panneau.txt) | messages en lettres pixel ; `!texte ton message`, `!vitesse 1-3` | — |
 
 Les jeux avec des commandes d'organisateur (`!start`, `!reset`…) ont une liste `ADMINS = ["…"]` en haut du script :
