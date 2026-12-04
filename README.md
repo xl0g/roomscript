@@ -16,7 +16,7 @@ fin
 ```
 
 Jeux complets, avec leur map à coller dans l'éditeur de plan : voir [`examples/`](examples/README.md) et [`maps/`](maps) —
-Tower defense, échecs (contre l'ordinateur), Tetris, course de bots avec paris, loup-garou, UNO, 2048, pong 1 contre 1, cinéma ASCII, panneau défilant.
+Tower defense, échecs (contre l'ordinateur), Tetris, course de bots avec paris, loup-garou, UNO, 2048, pong 1 contre 1, labyrinthe en 3D, cinéma ASCII, panneau défilant.
 zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
 
 ## Ce que ça fait

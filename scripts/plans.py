@@ -100,8 +100,22 @@ def panneau():
     return g
 
 
+def labyrinthe_3d():
+    # l'écran tourné (pixel u, v -> dalle 12 + (u+v)/2, 11 + (v-u)/2), la mini-carte 16 x 16, le hall et la porte
+    g = [["x"] * 56 for _ in range(42)]
+    for v in range(28):
+        for u in range(-20, 20):
+            if (u + v) % 2 == 0:
+                g[11 + (v - u) // 2][12 + (u + v) // 2] = "0"
+    rect(g, 38, 25, 53, 40)    # mini-carte
+    rect(g, 38, 14, 44, 22)    # hall
+    g[18][45] = "0"            # porte
+    return g
+
+
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
-         "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema}
+         "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema,
+         "labyrinthe_3d": labyrinthe_3d}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
