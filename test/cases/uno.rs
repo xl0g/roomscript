@@ -526,6 +526,47 @@ fonction revenir_au_lobby()
   hud_lobby()
 fin
 
+// !diag : pourquoi la carte ne se pose pas ? (tout est écrit dans le chat, à recopier)
+fonction diagnostic(j)
+  dire j, "🔧 Centre de la table : {CENTRE}. Ta case : {j.case}."
+  local sur_centre = ""
+  pour chaque f dans furnis_en(CENTRE.x, CENTRE.y)
+    sur_centre = sur_centre + " " + f.type
+  fin
+  si sur_centre = "" alors sur_centre = " rien"
+  dire j, "🔧 Furnis sur le centre :{sur_centre}"
+  local trouves = ""
+  local un = rien
+  pour chaque fc dans FURNIS_CARTES
+    local l = furnis(fc[1])
+    trouves = trouves + " {fc[2]}:{longueur(l)}"
+    si un = rien et longueur(l) > 0 alors un = l[1]
+  fin
+  dire j, "🔧 Furnis UNO trouvés dans la room :{trouves}"
+  si un = rien alors
+    dire j, "🔧 Aucun furni UNO de la liste FURNIS_CARTES n'est dans la room : vérifie leurs noms (Copier pour l'IA)."
+    retour rien
+  fin
+  local avant = un.case
+  dire j, "🔧 Essai 1 : déplacer {un.type} de {avant} vers le centre…"
+  deplacer un, CENTRE
+  si un.case = CENTRE alors
+    dire j, "🔧 ✔ déplacé. (Je le remets à sa place.)"
+    deplacer un, avant
+  sinon
+    dire j, "🔧 ✖ refusé : il est resté en {un.case} (la raison exacte est dans la console :script)."
+  fin
+  dire j, "🔧 Essai 2 : poser une copie de {un.type} au centre…"
+  local copie = poser(un.type, CENTRE)
+  si copie = rien alors
+    dire j, "🔧 ✖ refusé (raison dans la console :script)."
+  sinon
+    dire j, "🔧 ✔ posé en {copie.case}. (Je l'enlève.)"
+    attendre 2
+    supprimer copie
+  fin
+fin
+
 // ============================== fenêtres et chat ==============================
 quand choisit "main"
   si phase != "jeu" alors stop
@@ -591,6 +632,8 @@ quand dit
         dire "Ta main ({longueur(moi.main)}) : {nom_main(moi.main)}"
       fin
     fin
+  sinon si m = "!diag" alors
+    diagnostic(moi)
   sinon si m = "!start" alors
     si non est_admin(moi) alors
       dire "Seuls les organisateurs peuvent lancer la partie."
