@@ -15,7 +15,8 @@ toutes les 20 secondes
 fin
 ```
 
-Exemples complets dans [`examples/`](examples) : Tetris, échecs (avec un ordinateur adverse), tower defense, défense
+Jeux complets, avec leur map à coller dans l'éditeur de plan : voir [`examples/`](examples/README.md) et [`maps/`](maps) —
+Tower defense, échecs (contre l'ordinateur), Tetris, course de bots avec paris, loup-garou, 2048, panneau défilant.
 zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
 
 ## Ce que ça fait

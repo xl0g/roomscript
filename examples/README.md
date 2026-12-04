@@ -1,0 +1,45 @@
+# Jeux d'exemple
+
+## Jeux prêts à l'emploi (ils construisent leur décor eux-mêmes)
+
+Chacun a un script et une map (dans [`../maps`](../maps)). Tous partagent le même **hall à gauche** (x 4-8) avec la
+**porte en (3, 5)** ; le terrain de jeu est à droite, entouré de vide.
+
+**Installer un jeu dans une room :**
+1. **■ Arrêter** le script de la room (s'il y en a un).
+2. Ouvrir l'**éditeur de plan** → **Importer** → coller la map → enregistrer (il faut `acc_floorplan_editor`).
+3. Ouvrir l'éditeur **Script** → coller le script → **▶ Enregistrer et lancer**.
+4. **🧪 Tester** lance les tests intégrés du jeu, sans toucher à la room.
+
+Ils utilisent tous la dalle Banzai `bb_patch1` (le propriétaire doit pouvoir l'acheter au catalogue, ou en posséder
+assez). Si une couleur s'affiche mal sur ton hôtel, change les nombres de couleur en haut du script.
+
+| Jeu | Script | Map | Comment on joue | Joueurs |
+|---|---|---|---|---|
+| 🏰 Tower defense | [`towerdef_magie.rs`](towerdef_magie.rs) | [`towerdef_magie.txt`](../maps/towerdef_magie.txt) | dalle « ▶ Jouer », clic sur les emplacements gris → fenêtre des 4 tours ; vagues, boss, projectiles | 1+ |
+| ♟ Échecs | [`echecs_magie.rs`](echecs_magie.rs) | [`echecs_magie.txt`](../maps/echecs_magie.txt) | dalles « Blancs » / « Noirs » / « Contre l'ordi », clic pièce puis case, ou `e2e4` au chat ; pièces = bots | 1-2 |
+| 🧱 Tetris | [`tetris_magie.rs`](tetris_magie.rs) | [`tetris_magie.txt`](../maps/tetris_magie.txt) | dalle « ▶ Tetris », flèches + espace ; pièce fantôme, enseigne qui défile | 1 |
+| 🏇 Course de bots avec paris | [`course_paris.rs`](course_paris.rs) | [`course_paris.txt`](../maps/course_paris.txt) | `!pari 3 20`, `!jetons`, `!paris` ; `!start` / `!reset` (organisateurs) | 1+ |
+| 🐺 Loup-garou | [`loup_garou.rs`](loup_garou.rs) | [`loup_garou.txt`](../maps/loup_garou.txt) | `!lg` pour s'inscrire, `!start` ; rôles, nuits et votes dans des fenêtres privées ; place ronde, jour/nuit, cimetière | 4-18 |
+| 🔢 2048 | [`jeu_2048.rs`](jeu_2048.rs) | [`jeu_2048.txt`](../maps/jeu_2048.txt) | dalle « ▶ 2048 », flèches ; `!reset` pour abandonner | 1 |
+| 💡 Panneau défilant | [`panneau.rs`](panneau.rs) | [`panneau.txt`](../maps/panneau.txt) | messages en lettres pixel ; `!texte ton message`, `!vitesse 1-3` | — |
+
+Les jeux avec des commandes d'organisateur (`!start`, `!reset`…) ont une liste `ADMINS = ["…"]` en haut du script :
+mets-y les pseudos qui ont le droit, ou `[]` pour tout le monde.
+
+Les plans sont générés par [`../scripts/plans.py`](../scripts/plans.py) (`python3 scripts/plans.py`) : change-le pour
+déplacer un terrain, puis adapte les coordonnées en haut du script correspondant.
+
+## Premiers exemples (hôtel de test)
+
+Ces scripts ont été écrits pour des rooms préparées à part : leurs furnis sont déjà posés et **nommés avec des tags**
+(`:tag`), indiqués en tête de chaque fichier. Ils montrent le langage mais ne construisent pas leur décor.
+
+| Jeu | Script | Tags attendus |
+|---|---|---|
+| Parcours chronométré + pont piégé | [`labo.rs`](labo.rs) | `#depart #checkpoint #pont #bouton #porte #arrivee` |
+| Défense zombie | [`zombie.rs`](zombie.rs) | `#spawn #front #barriere #arme #start #zone_joueurs` |
+| Tetris | [`tetris.rs`](tetris.rs) | `#grille` (200 dalles) `#apercu` (16) `#jouer` |
+| Échecs | [`echecs.rs`](echecs.rs) | `#cases` (64) `#blanc #noir #ordi #reset` |
+| Cinéma ASCII | [`cinema.rs`](cinema.rs) | `#ecran` (288 dalles, 24 x 12) |
+| Tower defense | [`towerdef.rs`](towerdef.rs) | `#chemin #depart #base #socle #lancer` |

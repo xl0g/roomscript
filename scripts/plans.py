@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Génère les plans (maps/*.txt) des jeux d'exemple qui construisent leur décor eux-mêmes.
+
+Tous partagent le même hall à gauche (x 4-8, y 1-14) avec la porte en (3, 5) ; le terrain de jeu est à droite,
+entouré de vide pour que personne ne marche dessus (sauf indication). Format : celui de l'éditeur de plan d'Octane
+(x = vide, 0-9 puis a-z = hauteur). Usage : python3 scripts/plans.py
+"""
+import math
+from pathlib import Path
+
+OUT = Path(__file__).resolve().parent.parent / "maps"
+
+
+def base(w, h):
+    g = [["x"] * w for _ in range(h)]
+    for y in range(1, 15):
+        for x in range(4, 9):
+            g[y][x] = "0"      # le hall
+    g[5][3] = "0"              # la porte
+    return g
+
+
+def rect(g, x1, y1, x2, y2):
+    for y in range(y1, y2 + 1):
+        for x in range(x1, x2 + 1):
+            g[y][x] = "0"
+
+
+def chemin(coins):
+    out = [coins[0]]
+    for (ax, ay), (bx, by) in zip(coins, coins[1:]):
+        dx, dy = (bx > ax) - (bx < ax), (by > ay) - (by < ay)
+        x, y = ax, ay
+        while (x, y) != (bx, by):
+            x, y = x + dx, y + dy
+            out.append((x, y))
+    return out
+
+
+def towerdef():
+    g = base(26, 16)
+    coins = [(23, 2), (11, 2), (11, 5), (22, 5), (22, 8), (11, 8), (11, 11), (22, 11), (22, 13), (10, 13)]
+    for x, y in chemin(coins):
+        g[y][x] = "0"
+    for y in (4, 7, 10):
+        for x in (13, 15, 17, 19, 21):
+            g[y][x] = "0"
+    for x in (13, 16, 19):
+        g[12][x] = "0"
+    return g
+
+
+def echecs():
+    g = base(26, 16)
+    rect(g, 12, 3, 19, 10)
+    return g
+
+
+def tetris():
+    g = base(30, 22)
+    rect(g, 12, 1, 21, 20)
+    rect(g, 24, 2, 27, 5)
+    return g
+
+
+def course():
+    g = base(34, 16)
+    rect(g, 12, 4, 31, 8)
+    return g
+
+
+def loup_garou():
+    g = base(27, 20)
+    for x in range(9, 13):
+        g[9][x] = "0"          # chemin du hall à la place
+    cx, cy, r = 19, 9, 6
+    for y in range(cy - r, cy + r + 1):
+        for x in range(cx - r, cx + r + 1):
+            if (x - cx) ** 2 + (y - cy) ** 2 <= r * r + 1:
+                g[y][x] = "0"
+    rect(g, 11, 16, 15, 18)    # le cimetière, isolé
+    return g
+
+
+def jeu_2048():
+    g = base(24, 16)
+    rect(g, 12, 2, 22, 12)
+    return g
+
+
+def panneau():
+    g = base(43, 16)
+    rect(g, 12, 4, 41, 10)
+    return g
+
+
+PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
+         "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau}
+
+if __name__ == "__main__":
+    OUT.mkdir(exist_ok=True)
+    for nom, f in PLANS.items():
+        txt = "\n".join("".join(r) for r in f()) + "\n"
+        (OUT / f"{nom}.txt").write_text(txt, encoding="utf-8")
+        print(f"maps/{nom}.txt")
