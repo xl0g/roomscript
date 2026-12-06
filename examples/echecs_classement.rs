@@ -85,6 +85,8 @@ ecran = []
 coups_joues = 0
 coups_calmes = 0      // demi-coups sans prise ni coup de pion (règle des 50 coups)
 trajets = []          // les bots en route : [bot, case d'arrivée, heure du départ]
+en_preparation = faux // une nouvelle partie est en train d'être posée
+prep_depuis = 0
 
 // le classement : une ligne par joueur, dans ces listes
 cl_noms = []
@@ -348,6 +350,7 @@ fin
 
 // ------------------------------ les pièces : furnis ou bots ------------------------------
 fonction creer_piece(i)
+  si i < 1 ou i > longueur(piece_a) ou i > longueur(B) alors retour rien
   local p = B[i]
   local t = abs(p)
   local q = rien
@@ -371,6 +374,7 @@ fonction creer_piece(i)
 fin
 
 fonction retirer_piece(i)
+  si i < 1 ou i > longueur(piece_a) alors retour rien
   local q = piece_a[i]
   piece_a[i] = rien
   si q = rien alors retour rien
@@ -872,7 +876,20 @@ fonction meilleure_reponse(s)
 fin
 
 // ------------------------------ affichage ------------------------------
+// Une seule préparation à la fois : poser 32 pièces prend un moment, et un deuxième « Nouvelle partie » pendant ce
+// temps viderait les listes sous les pieds du premier.
 fonction nouvelle_partie()
+  si en_preparation et maintenant() - prep_depuis < 30 alors
+    log "une partie est déjà en préparation"
+    retour rien
+  fin
+  en_preparation = vrai
+  prep_depuis = maintenant()
+  preparer_partie()
+  en_preparation = faux
+fin
+
+fonction preparer_partie()
   // (« pour i de 1 a 0 » tourne quand même dans les vieilles versions de RoomScript : on vérifie d'abord)
   si longueur(piece_a) > 0 alors
     pour i de 1 a longueur(piece_a)
