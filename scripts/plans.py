@@ -137,9 +137,26 @@ def rpg():
     return g
 
 
+def labo03():
+    # 14 × 12 cases (x 1-14, y 1-12), porte à gauche en (0, 6)
+    g = [["x"] * 16 for _ in range(14)]
+    rect(g, 1, 1, 14, 12)
+    g[6][0] = "0"
+    return g
+
+
+def snake():
+    # plateau 20 × 14 en (11, 2), séparé du hall (x 4-8) par deux colonnes vides : personne ne marche dessus
+    g = base(32, 18)
+    for y in range(2, 16):
+        for x in range(11, 31):
+            g[y][x] = "0"
+    return g
+
+
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
          "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema,
-         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes, "rpg": rpg}
+         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes, "rpg": rpg, "labo03": labo03, "snake": snake}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
