@@ -21,7 +21,7 @@ final class Checker {
     }
 
     /** Les propriétés des joueurs et des bots qu'un script ne peut pas changer. */
-    static final Set<String> RESERVEES = Set.of("nom", "id", "x", "y", "case", "present", "la", "vivant", "bouge");
+    static final Set<String> RESERVEES = Set.of("nom", "id", "x", "y", "case", "present", "la", "vivant", "bouge", "look", "costume");
     static final Set<String> SPECIALS = Set.of("moi", "furni", "message", "cible", "touche", "choix", "choix_texte",
             "menu_id", "joueurs");
     private static final Map<String, Integer> MIN_ARGS = Map.ofEntries(Map.entry("dire", 1), Map.entry("annoncer", 1),
@@ -29,7 +29,7 @@ final class Checker {
             Map.entry("basculer", 1), Map.entry("etat", 2), Map.entry("deplacer", 2), Map.entry("supprimer", 1),
             Map.entry("barre", 1), Map.entry("etiquette", 1), Map.entry("projectile", 2), Map.entry("menu", 3),
             Map.entry("verifier", 1), Map.entry("panneau", 2), Map.entry("voile", 1), Map.entry("banniere", 1),
-            Map.entry("son", 1), Map.entry("musique", 1), Map.entry("marcher_au_clic", 1));
+            Map.entry("son", 1), Map.entry("musique", 1), Map.entry("marcher_au_clic", 1), Map.entry("costume", 1));
 
     private final Program prog;
     private final Set<String> roomTags;

@@ -476,6 +476,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             if (event.room.getUser(u.getUserInfo().getId()) == null) return;
             sendOverlay(u, e);
             e.spriteSnapshot(u);
+            e.sendCostumes(u);
             e.onEnter(u);
         }, 1000, TimeUnit.MILLISECONDS);
     }
@@ -1109,7 +1110,18 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     }
 
     /** Une ligne dans la console de l'éditeur (gardée pour ceux qui l'ouvriront ensuite). */
+    private final ConcurrentHashMap<Integer, Long> lastErrLog = new ConcurrentHashMap<>();
+
     void log(int roomId, String lvl, String msg) {
+        if (lvl.equals("err") || lvl.equals("warn")) {
+            // aussi dans le journal de l'émulateur, pour les admins (une ligne toutes les 5 s par room au plus)
+            long now = System.currentTimeMillis();
+            Long last = lastErrLog.get(roomId);
+            if (last == null || now - last > 5000) {
+                lastErrLog.put(roomId, now);
+                LOGGER.info("RoomScript room {} [{}] {}", roomId, lvl, msg.length() > 300 ? msg.substring(0, 300) + "…" : msg);
+            }
+        }
         Deque<String[]> d = logs.computeIfAbsent(roomId, k -> new ArrayDeque<>());
         synchronized (d) {
             d.addLast(new String[] {lvl, msg});

@@ -34,6 +34,8 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
 - **Des sprites** : des images (ou emoji) que le client dessine sur les cases et fait glisser, jusqu'à 500 par room,
   cliquables, visibles par tout le monde ou par certains joueurs seulement. Pour les unités, les pions, les décors.
 - **Le clic sur le sol** (`quand clique case`), avec ou sans déplacement de l'avatar.
+- **Looks et costumes** : lire le look d'un joueur (`j.look`) pour créer un bot à son image, ou l'habiller d'un costume
+  le temps d'une partie (`costume j, "…"`), sans rien changer à son compte.
 - **La sauvegarde** : progression des joueurs, records, classements, gardés en base d'une fois sur l'autre.
 - **Une logique complète** (avec des dictionnaires) : variables (globales, locales, par joueur, par bot), listes, boucles, fonctions,
   `attendre`.
@@ -127,6 +129,12 @@ images ne viennent que du serveur.
   Seulement des nombres, textes, vrai/faux, listes et dictionnaires (pas de code). Écritures groupées toutes les 2 s.
   Les tests (bouton Tester) n'écrivent jamais en base. Le propriétaire voit et efface les données de sa room avec
   `:script donnees` et `:script donnees effacer`.
+
+### Costumes
+
+`costume` n'écrit **rien** sur le compte du joueur : le serveur envoie seulement aux joueurs de la room le paquet
+d'apparence avec un autre look. Le look est vérifié (codes de vêtements seulement, 400 caractères au plus). Le costume
+disparaît quand le joueur sort de la room ou que le script s'arrête ; un nouveau venu voit les costumes en cours.
 
 ### Garde-fous techniques (pour tout le monde, staff compris)
 

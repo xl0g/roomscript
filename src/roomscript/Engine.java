@@ -210,6 +210,7 @@ final class Engine {
         sprites.clear();
         spriteVars.clear();
         spriteSent.clear();
+        restoreCostumes();
         plugin.broadcastOverlay(this);
         try {
             plugin.scheduler().execute(() -> plugin.store().flush(roomId));
@@ -737,6 +738,15 @@ final class Engine {
                     case "nom" -> {
                         return p.name();
                     }
+                    case "look" -> {
+                        // le vrai look du joueur (même s'il porte un costume)
+                        if (room == null) return "hd-180-1.ch-215-110.lg-275-110.sh-290-110.hr-115-1045";
+                        User u = room.getUser(p.id());
+                        return u == null ? null : u.getUserInfo().getLook();
+                    }
+                    case "costume" -> {
+                        return costumes.get(p.id());
+                    }
                     case "id" -> {
                         return (double) p.id();
                     }
@@ -772,6 +782,10 @@ final class Engine {
                     }
                     case "nom" -> {
                         return b == null ? null : b.getName();
+                    }
+                    case "look" -> {
+                        if (room == null) return "hd-180-1361.ch-215-1218.lg-275-110.sh-290-110";
+                        return b == null ? null : b.getFigure();
                     }
                     case "present", "la", "vivant" -> {
                         return unit != null;
@@ -865,14 +879,14 @@ final class Engine {
             return;
         }
         if (obj instanceof Player p) {
-            if (Set.of("nom", "id", "x", "y", "case", "present", "la").contains(name))
-                throw new ScriptError(line, "« " + name + " » d'un joueur ne se change pas (utilise tp pour le déplacer)");
+            if (Set.of("nom", "id", "x", "y", "case", "present", "la", "look", "costume").contains(name))
+                throw new ScriptError(line, "« " + name + " » d'un joueur ne se change pas (tp pour le déplacer, costume pour l'habiller)");
             playerVars.computeIfAbsent(p.id(), k -> new ConcurrentHashMap<>()).put(name, value == null ? NIL : value);
             return;
         }
         if (obj instanceof Npc n) {
-            if (Set.of("nom", "id", "x", "y", "case", "present", "la", "vivant", "bouge").contains(name))
-                throw new ScriptError(line, "« " + name + " » d'un bot ne se change pas");
+            if (Set.of("nom", "id", "x", "y", "case", "present", "la", "vivant", "bouge", "look").contains(name))
+                throw new ScriptError(line, "« " + name + " » d'un bot ne se change pas (pour un autre look : un nouveau bot avec creer_bot)");
             botVars.computeIfAbsent(n.id(), k -> new ConcurrentHashMap<>()).put(name, value == null ? NIL : value);
             return;
         }
@@ -958,6 +972,10 @@ final class Engine {
         }
         if ((cmd.name().equals("deplacer") || cmd.name().equals("supprimer")) && !a.isEmpty() && allSprites(a.get(0))) {
             spriteCommand(cmd.name(), a, line);
+            return;
+        }
+        if (cmd.name().equals("costume")) {
+            costumeCommand(a, c, line);
             return;
         }
         if (cmd.name().equals("marcher_au_clic")) {
@@ -1176,6 +1194,67 @@ final class Engine {
         }
     }
 
+
+    // --- costumes : un autre look pour un joueur, le temps du script, dans cette room seulement ---------------
+    /** joueur → le look du costume qu'il porte (jamais écrit sur son compte) */
+    final ConcurrentHashMap<Integer, String> costumes = new ConcurrentHashMap<>();
+    static final java.util.regex.Pattern LOOK = java.util.regex.Pattern.compile(
+            "[a-z]{2}-\\d{1,6}(-\\d{1,6}){0,3}(\\.[a-z]{2}-\\d{1,6}(-\\d{1,6}){0,3}){0,24}");
+
+    static boolean validLook(String look) {
+        return look.length() <= 400 && LOOK.matcher(look).matches();
+    }
+
+    private void costumeCommand(List<Object> a, Ctx c, int line) {
+        List<Object> ts = targets(a, 1, c, "costume", line, room != null);
+        if (a.isEmpty()) throw new ScriptError(line, "costume j, \"look\"  (ex. costume moi, autre.look)  ou  costume j, rien");
+        Object v = a.get(0);
+        String look = null;
+        if (v != null) {
+            look = (v instanceof Player || v instanceof Npc) ? lookOf(v, line) : text(v).trim();
+            if (look == null || !validLook(look))
+                throw new ScriptError(line, "costume : look invalide (forme « hd-180-1.ch-215-110.lg-275-110 », ou le .look d'un joueur ou d'un bot)");
+        }
+        for (Object t : ts) {
+            if (!(t instanceof Player p)) continue;
+            if (room == null) {
+                if (look == null) costumes.remove(p.id());
+                else costumes.put(p.id(), look);
+                continue;
+            }
+            User u = room.getUser(p.id());
+            if (u == null || u.getRoomUnit() == null) continue;
+            if (!allowUi()) break;
+            if (look == null) {
+                if (costumes.remove(p.id()) != null)
+                    room.sendComposer(new polaris.messages.outgoing.rooms.users.RoomUserDataComposer(u).compose());
+            } else {
+                costumes.put(p.id(), look);
+                room.sendComposer(new CostumeComposer(u, look).compose());
+            }
+        }
+    }
+
+    /** Un joueur arrive : il voit les costumes de ceux qui en portent. */
+    void sendCostumes(User newcomer) {
+        if (room == null || costumes.isEmpty() || newcomer.getClient() == null) return;
+        for (Map.Entry<Integer, String> e : costumes.entrySet()) {
+            User u = room.getUser(e.getKey());
+            if (u == null || u.getRoomUnit() == null) continue;
+            newcomer.getClient().sendResponse(new CostumeComposer(u, e.getValue()).compose());
+        }
+    }
+
+    /** Le script s'arrête : chacun retrouve son vrai look. */
+    private void restoreCostumes() {
+        if (room == null) return;
+        for (Integer id : new ArrayList<>(costumes.keySet())) {
+            costumes.remove(id);
+            User u = room.getUser(id);
+            if (u != null && u.getRoomUnit() != null)
+                room.sendComposer(new polaris.messages.outgoing.rooms.users.RoomUserDataComposer(u).compose());
+        }
+    }
 
     // --- sprites : des images que le client dessine sur les cases --------------------------------------
     static final int MAX_SPRITES = 500;
@@ -1469,6 +1548,7 @@ final class Engine {
     }
 
     void forgetPlayer(int uid) {
+        costumes.remove(uid);
         spriteSent.remove(uid);
         lastTileClick.remove(uid);
         lastSpriteClick.remove(uid);

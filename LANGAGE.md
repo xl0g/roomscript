@@ -60,6 +60,10 @@ Effets (toute la room, ou un joueur en premier) : `voile "#0a0a30", 0.7, 2` / `v
 `classement("score", 10)`.
 `d = {pv: 10, nom: "Rex"}` · `d.pv -= 1` · `d["nom"]` · `cles(d)` `valeurs(d)` `copie(d)` · `"pv" dans d`.
 
+## Looks et costumes
+`j.look` (aussi pour un bot) · `creer_bot("Clone", j.look, case)` · `costume j, "hd-180-1361.ch-215-1218"` ou
+`costume j, autre.look` · `costume j, rien` (son vrai look). Jamais enregistré sur le compte.
+
 ## Logique et valeurs
 `si … alors … sinon si … sinon … fin` · `si cond alors instruction` (une ligne) · `tant que … fin` ·
 `repeter N fois … fin` · `pour i de 1 a 10 … fin` (ne tourne pas si le début dépasse la fin ; `pour i de 10 a 1 pas -1` pour descendre) · `pour chaque j dans liste … fin` · `attendre 2` (s, ms, minutes) ·

@@ -64,6 +64,7 @@ une liste de tout ça, ou une variable (réévaluée à chaque fois : `quand mar
 | `projectile DE, VERS [, "#couleur" [, taille [, vrai]]]` | tir animé (vrai = explosion) |
 | `menu j, "id", "Titre", ["choix 1", "choix 2"]` | fenêtre de choix → `quand choisit "id"` |
 | `log valeur` | écrit dans la console de l'éditeur |
+| `costume j, "look"` / `costume j, rien` | habille un joueur d'un autre look le temps du script, dans cette room seulement (jamais enregistré sur son compte) ; ex. `costume moi, autre.look` |
 | `marcher_au_clic faux` / `vrai` (ou `marcher_au_clic j, faux`) | un clic sur le sol ne fait plus marcher l'avatar (le script reçoit quand même `quand clique case`) ; penser à remettre `vrai` en fin de partie |
 | `verifier condition, "message"` | dans un test : compte une vérification |
 
@@ -93,7 +94,7 @@ des furnis posés **rangée par rangée** (`l[(y - y1) * largeur + (x - x1) + 1]
 s'arrête : un jeu reconstruit son plateau dans `au demarrage`. 1000 furnis posés maximum.
 Bots : `z = creer_bot("Nom", "look", case)` (look Habbo, ex. `"hd-180-1361.ch-215-1218.lg-275-110.sh-290-110"`),
 `bots()` ; propriétés `z.x z.y z.case z.bouge z.vivant z.nom` + variables libres. Supprimés à l'arrêt du script. 60 max.
-Joueur : `.nom .x .y .case .present` + variables libres. Furni : `.x .y .z .rot .type .etat .case`.
+Joueur : `.nom .x .y .case .present .look` (son vrai look) `.costume` + variables libres. Bot : `.look` aussi. Furni : `.x .y .z .rot .type .etat .case`.
 **Ces noms sont réservés** (lecture seule) : `nom id x y case present la vivant bouge` — pour tes propres
 variables de joueur ou de bot, choisis d'autres noms (`moi.en_vie`, pas `moi.vivant`).
 
@@ -128,6 +129,12 @@ Propriétés : `s.x s.y s.case` (lecture), `s.image`, `s.taille` (0,2 à 4), `s.
 `s.visible`, `s.pour = [j1, j2]` (seuls eux le voient ; `rien` : tout le monde), `s.cliquable = vrai` (→ `quand clique s`)
 + variables libres (`s.pv`). `barre s, …`, `etiquette s, …`, `projectile s, cible` marchent. Un sprite non cliquable
 laisse passer le clic : c'est alors `quand clique case` qui part. Ils disparaissent quand le script s'arrête.
+
+### Looks, clones, costumes
+`j.look` : le look d'un joueur (ou d'un bot). `creer_bot("Clone de {j.nom}", j.look, case)` : un bot habillé comme lui
+(clones, statues de gagnants, sosies). `costume j, "hd-180-1361.ch-215-1218.lg-275-110"` (ou `costume j, autre.look`) :
+le joueur apparaît avec ce look aux yeux de toute la room ; `costume j, rien` le lui rend. Le costume s'enlève tout seul
+quand il sort de la room ou que le script s'arrête. Un look : codes `xx-nombre(-couleur)` séparés par des points.
 
 ### Sauvegarde (gardé même après un redémarrage)
 `sauver(j, "cle", valeur)` / `charger(j, "cle" [, défaut])` / `effacer(j, "cle")` : pour un joueur ;
