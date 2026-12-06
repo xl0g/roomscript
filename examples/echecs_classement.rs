@@ -113,9 +113,17 @@ fonction construire()
   etiquette t_top, "🏆 Classement", "#ffcf4a"
 fin
 
+// l'échiquier existe-t-il ? (sinon le plan de la room n'est pas le bon)
+fonction plan_ok()
+  si longueur(cases) = 64 alors retour vrai
+  hud "♟ ÉCHECS   ·   il manque l'échiquier : importe le plan maps/echecs_magie.txt (éditeur de plan), puis relance le script"
+  log "L'échiquier n'a que {longueur(cases)} case(s) sur 64 : le plan de la room n'a pas les cases x 12 à 19, y 3 à 10. Importe le plan maps/echecs_magie.txt avec l'éditeur de plan, puis relance le script."
+  retour faux
+fin
+
 au demarrage
   construire()
-  nouvelle_partie()
+  si plan_ok() alors nouvelle_partie()
 fin
 
 quand entre
@@ -176,6 +184,10 @@ quand marche sur t_reset
   joueur_blanc = rien
   joueur_noir = rien
   ordi = faux
+  si non plan_ok() alors
+    dire "Il manque l'échiquier : le propriétaire doit importer le plan des échecs (éditeur de plan)."
+    stop
+  fin
   nouvelle_partie()
 fin
 
@@ -196,6 +208,10 @@ quand sort
 fin
 
 fonction commencer()
+  si non plan_ok() alors
+    annoncer "Il manque l'échiquier : le propriétaire doit importer le plan des échecs (éditeur de plan)."
+    stop
+  fin
   nouvelle_partie()
   en_jeu = vrai
   si ordi alors
@@ -1047,6 +1063,11 @@ test "le classement"
   verifier cl_noms[o[1]] = "Bob" et cl_points[o[1]] = 6, "Bob premier avec 6 points"
   verifier cl_noms[o[2]] = "Alice" et cl_noms[o[3]] = "Chloe", "puis Alice, puis Chloe"
   verifier cl_victoires[o[1]] = 2 et cl_defaites[o[1]] = 1, "2 victoires, 1 défaite"
+fin
+
+test "sans le bon plan : un message clair, pas d'erreur"
+  cases = []
+  verifier non plan_ok(), "l'échiquier manque"
 fin
 
 test "abandon et départ"
