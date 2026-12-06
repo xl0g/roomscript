@@ -8,8 +8,8 @@
 //   !reset   → arrêter la partie   (organisateurs)
 //
 // Règles : 🍎 un fruit (jaune) fait grandir. Bonus rares : ⚡ vitesse pendant quelques secondes, ✂ coupe ta queue
-// en deux (pour te sortir d'un piège). Toucher un bord, son corps ou un autre serpent : éliminé, et ton corps se
-// change en fruits pour les autres. Deux têtes qui se cognent : les deux sont éliminés.
+// en deux (pour te sortir d'un piège). Pas de murs : sortir d'un côté fait revenir de l'autre. Toucher son corps ou
+// un autre serpent : éliminé, et ton corps se change en fruits pour les autres. Deux têtes qui se cognent : les deux sont éliminés.
 // Le dernier en vie gagne ; au bout de DUREE secondes, le plus long gagne. Seul, on joue pour le record.
 
 // ---------- Réglages ----------
@@ -63,7 +63,7 @@ fonction cy(i)
   retour plancher((i - 1) / W)
 fin
 
-// la case voisine dans une direction ; 0 si on sort du plateau
+// la case voisine dans une direction ; pas de murs : on sort d'un côté et on revient de l'autre
 fonction voisine(i, dir)
   local x = cx(i)
   local y = cy(i)
@@ -71,8 +71,7 @@ fonction voisine(i, dir)
   si dir = "gauche" alors x -= 1
   si dir = "haut" alors y -= 1
   si dir = "bas" alors y += 1
-  si x < 0 ou x >= W ou y < 0 ou y >= H alors retour 0
-  retour idx(x, y)
+  retour idx((x + W) % W, (y + H) % H)
 fin
 
 fonction oppose(dir)
@@ -495,7 +494,8 @@ fin
 // ============================== tests ==============================
 test "la grille"
   verifier cx(idx(5, 7)) = 5 et cy(idx(5, 7)) = 7, "aller-retour case ↔ numéro"
-  verifier voisine(idx(0, 0), "gauche") = 0 et voisine(idx(W - 1, 3), "droite") = 0, "les bords"
+  verifier voisine(idx(0, 0), "gauche") = idx(W - 1, 0) et voisine(idx(W - 1, 3), "droite") = idx(0, 3), "on traverse les bords gauche et droit"
+  verifier voisine(idx(4, 0), "haut") = idx(4, H - 1) et voisine(idx(4, H - 1), "bas") = idx(4, 0), "et ceux du haut et du bas"
   verifier voisine(idx(4, 4), "haut") = idx(4, 3), "vers le haut"
   verifier oppose("haut") = "bas" et oppose("gauche") = "droite", "demi-tour"
 fin
@@ -535,7 +535,16 @@ test "les chocs"
   avancer([moi])
   verifier moi.en_vie et cy(moi.corps[1]) = 0, "tout en haut du plateau"
   avancer([moi])
-  verifier non moi.en_vie, "le bord du haut élimine"
+  verifier moi.en_vie et cy(moi.corps[1]) = H - 1, "pas de mur : il ressort en bas du plateau"
+  // un deuxième serpent en travers du chemin
+  moi.corps = [idx(10, 5), idx(9, 5), idx(8, 5)]
+  moi.dir = "droite"
+  moi.file_dir = []
+  fruits = []
+  serpents = [moi]
+  moi.corps = moi.corps + [idx(11, 6), idx(11, 5), idx(11, 4)]
+  avancer([moi])
+  verifier non moi.en_vie, "entrer dans un corps élimine"
   verifier longueur(fruits) >= 1, "le corps devient des fruits"
 fin
 
