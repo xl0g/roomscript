@@ -224,6 +224,7 @@ final class Engine {
         spriteVars.clear();
         spriteSent.clear();
         restoreCostumes();
+        fresques.clear();
         plugin.broadcastOverlay(this);
         try {
             plugin.scheduler().execute(() -> plugin.store().flush(roomId));
@@ -992,6 +993,10 @@ final class Engine {
             uiCommand(cmd.name(), a, c, line);
             return;
         }
+        if (cmd.name().equals("fresque") || cmd.name().equals("peindre") || cmd.name().equals("fresque_effacer")) {
+            fresqueCommand(cmd.name(), a, line);
+            return;
+        }
         if (cmd.name().equals("doom")) {
             doomCommand(a, line);
             return;
@@ -1441,6 +1446,164 @@ final class Engine {
     volatile JsonObject screen3d;
     /** Mode test : les joueurs « assis ». */
     final Set<Integer> testAssis = ConcurrentHashMap.newKeySet();
+
+    // --- la fresque collective : un furni devient une toile de pixels où chacun peint -----------------------------
+    /** les toiles allumées par le script : furni → toile */
+    final ConcurrentHashMap<Integer, Fresque.F> fresques = new ConcurrentHashMap<>();
+    private final List<int[]> fqAEnvoyer = new ArrayList<>();
+    private boolean fqEnvoiPrevu;
+
+    private Fresque.F toile(Object t, String cmd, int line) {
+        if (t instanceof List<?> l) t = l.isEmpty() ? null : l.get(0);
+        if (!(t instanceof Furni f)) throw new ScriptError(line, cmd + " : la toile est un furni (ex. #toile ou furnis(\"ads_mtv_bigtv\")[1]), pas " + typeName(t));
+        Fresque.F fr = fresques.get(f.id());
+        if (fr == null) throw new ScriptError(line, cmd + " : ce furni n'est pas une fresque (d'abord : fresque " + "furni, {largeur: 64, hauteur: 40})");
+        return fr;
+    }
+
+    /** 1 à 16, ou le nom d'une couleur de la palette (« rouge »), ou son code (« #e53935 ») → 0 à 15 */
+    static int couleurFresque(Object v, int line) {
+        if (v instanceof String s) {
+            String k = Lexer.fold(s.trim().toLowerCase(Locale.ROOT)).replace('_', ' ');
+            for (int i = 0; i < 16; i++) if (Fresque.NOMS[i].equals(k) || Fresque.PALETTE[i].equals(k)) return i;
+            throw new ScriptError(line, "couleur de fresque inconnue « " + s + " » (" + String.join(", ", Fresque.NOMS) + ", ou 1 à 16)");
+        }
+        double d = num(v, line);
+        if (d != Math.floor(d) || d < 1 || d > 16) throw new ScriptError(line, "couleur de fresque : de 1 à 16 (ou un nom : rouge, bleu…)");
+        return (int) d - 1;
+    }
+
+    private int coordFresque(Object v, int max, String quoi, int line) {
+        double d = num(v, line);
+        if (d != Math.floor(d) || d < 0 || d >= max) throw new ScriptError(line, quoi + " : de 0 à " + (max - 1) + ", pas " + text(d));
+        return (int) d;
+    }
+
+    private void fresqueCommand(String name, List<Object> a, int line) {
+        switch (name) {
+            case "fresque" -> {
+                if (a.size() < 2)
+                    throw new ScriptError(line, "fresque furni, {largeur: 64, hauteur: 40, delai: 15, haut: 0.1, droite: 0.1, bas: 0.1, gauche: 0.1}  ou  fresque furni, rien");
+                Object t = a.get(0);
+                if (t instanceof List<?> l) t = l.isEmpty() ? null : l.get(0);
+                if (!(t instanceof Furni f)) throw new ScriptError(line, "fresque : la toile est un furni, pas " + typeName(t));
+                Object d = a.get(1);
+                if (d == null || Boolean.FALSE.equals(d)) {
+                    if (fresques.remove(f.id()) != null) envoyerFresques();
+                    return;
+                }
+                if (!(d instanceof Values.Dict r)) throw new ScriptError(line, "fresque : les réglages sont un dictionnaire, ex. {largeur: 64, hauteur: 40}");
+                int w = (int) num(r.get("largeur") == null ? 64.0 : r.get("largeur"), line);
+                int h = (int) num(r.get("hauteur") == null ? 40.0 : r.get("hauteur"), line);
+                if (w < 4 || h < 4 || w > Fresque.MAX_COTE || h > Fresque.MAX_COTE)
+                    throw new ScriptError(line, "fresque : largeur et hauteur de 4 à " + Fresque.MAX_COTE + " pixels");
+                String cle = "10:" + f.id(), pente = "";
+                if (room != null) {
+                    UserItem it = room.getUserItem(f.id());
+                    if (it == null) throw new ScriptError(line, "fresque : ce furni n'est pas (ou plus) dans la room");
+                    if (it.getBaseItem().getType() == polaris.hotel.items.FurnitureType.WALL) {
+                        cle = "20:" + f.id();
+                        String wp = it.getWallPosition();
+                        pente = wp != null && wp.trim().endsWith("r") ? "d" : "g";
+                    }
+                }
+                Object pv = r.get("pente");
+                if (pv != null) {
+                    String ps = Lexer.fold(text(pv));
+                    pente = ps.startsWith("g") ? "g" : ps.startsWith("d") ? "d" : "";
+                }
+                Fresque.F fr = fresques.get(f.id());
+                if (fr == null || fr.w != w || fr.h != h) {
+                    if (fr == null && fresques.size() >= Fresque.MAX_PAR_ROOM)
+                        throw new ScriptError(line, "fresque : " + Fresque.MAX_PAR_ROOM + " toiles par room au plus");
+                    fr = plugin != null && room != null ? plugin.fresque().charger(f.id(), w, h) : new Fresque.F(f.id(), w, h);
+                }
+                fr.cle = cle;
+                fr.pente = pente;
+                if (r.get("delai") != null) fr.delai = (int) clamp(num(r.get("delai"), line), 0, 3600);
+                String[] noms = {"haut", "droite", "bas", "gauche"};
+                double[] m = fr.marges.clone();
+                for (int i = 0; i < 4; i++) if (r.get(noms[i]) != null) m[i] = clamp(num(r.get(noms[i]), line), 0, 0.45);
+                fr.marges = m;
+                fresques.put(f.id(), fr);
+                envoyerFresques();
+            }
+            case "peindre" -> {
+                if (a.size() < 4) throw new ScriptError(line, "peindre toile, x, y, couleur  (x et y à partir de 0 ; couleur : 1 à 16 ou \"rouge\"…)");
+                Fresque.F fr = toile(a.get(0), "peindre", line);
+                int x = coordFresque(a.get(1), fr.w, "peindre : x", line), y = coordFresque(a.get(2), fr.h, "peindre : y", line);
+                int c = couleurFresque(a.get(3), line);
+                if (fr.couleur(x, y) == c) return;
+                if (fr.logNom.size() >= Fresque.MAX_PIXELS)
+                    throw new ScriptError(line, "peindre : la fresque est pleine (" + Fresque.MAX_PIXELS + " pixels posés) : fresque_effacer toile");
+                fr.poser(x, y, c, "script");
+                if (plugin == null || room == null) return;
+                plugin.fresque().ecrire(fr, x, y, c, 0, "script");
+                synchronized (fqAEnvoyer) {
+                    fqAEnvoyer.add(new int[] {fr.item, x, y, c});
+                    if (fqEnvoiPrevu) return;
+                    fqEnvoiPrevu = true;
+                }
+                // les pixels d'un script partent groupés (toutes les 80 ms), pas un message par pixel
+                plugin.scheduler().schedule(this::envoyerPixels, 80, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+            case "fresque_effacer" -> {
+                Fresque.F fr = toile(a.get(0), "fresque_effacer", line);
+                String qui = null;
+                if (a.size() > 1 && a.get(1) != null) qui = a.get(1) instanceof Player p ? p.name() : text(a.get(1));
+                fr.retirer(qui);
+                if (plugin != null && room != null) plugin.fresque().effacer(fr, qui);
+                envoyerFresques();
+            }
+            default -> throw new ScriptError(line, "commande inconnue " + name);
+        }
+    }
+
+    private void envoyerPixels() {
+        List<int[]> l;
+        synchronized (fqAEnvoyer) {
+            l = new ArrayList<>(fqAEnvoyer);
+            fqAEnvoyer.clear();
+            fqEnvoiPrevu = false;
+        }
+        if (!running || room == null) return;
+        if (l.size() > 40) {
+            envoyerFresques();
+            return;
+        }
+        for (int[] p : l) {
+            Fresque.F fr = fresques.get(p[0]);
+            if (fr != null) plugin.broadcastRaw(this, Fresque.pixelMsg(roomId, fr, p[1], p[2], p[3]));
+        }
+    }
+
+    void envoyerFresques() {
+        if (plugin == null || room == null) return;
+        plugin.broadcastRaw(this, Fresque.etat(roomId, fresques.values()));
+    }
+
+    /** la toile vue par un joueur qui arrive */
+    void envoyerFresques(User u) {
+        if (plugin == null || room == null || fresques.isEmpty()) return;
+        plugin.sendRaw(u, Fresque.etat(roomId, fresques.values()).toString());
+    }
+
+    /** couleur_pixel(toile, x, y) → la couleur, de 1 à 16 */
+    double pixel(Object t, Object x, Object y, int line) {
+        Fresque.F fr = toile(t, "couleur_pixel", line);
+        return fr.couleur(coordFresque(x, fr.w, "couleur_pixel : x", line), coordFresque(y, fr.h, "couleur_pixel : y", line)) + 1;
+    }
+
+    /** un joueur vient de poser un pixel */
+    void onPeint(User u, int item, int x, int y, int c) {
+        if (!hasHandler(Kind.PEINT)) return;
+        Map<String, Object> b = new HashMap<>();
+        b.put("cible", new Furni(item));
+        b.put("pixel_x", (double) x);
+        b.put("pixel_y", (double) y);
+        b.put("pixel_couleur", (double) (c + 1));
+        fire(Kind.PEINT, u, b, null);
+    }
 
     // --- costumes : un autre look pour un joueur, le temps du script, dans cette room seulement ---------------
     /** joueur → le look du costume qu'il porte (jamais écrit sur son compte) */

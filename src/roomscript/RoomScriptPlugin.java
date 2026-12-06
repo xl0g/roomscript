@@ -62,6 +62,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     private final Store store = new Store(() -> Emulator.getDatabase().getDataSource().getConnection());
     final Fresque fresque = new Fresque(this);
 
+    Fresque fresque() {
+        return fresque;
+    }
+
     Media media() {
         return media;
     }
@@ -463,7 +467,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         logs.remove(event.room.getId());
         int rid = event.room.getId();
         scheduler.execute(() -> store.forget(rid));
-        scheduler.execute(() -> fresque.oublierRoom(rid));
     }
 
     @EventHandler
@@ -474,9 +477,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             // l'éditeur est resté ouvert : il passe au script de la nouvelle room
             scheduler.schedule(() -> refreshEditor(u, room), 1200, TimeUnit.MILLISECONDS);
         }
-        scheduler.schedule(() -> {
-            if (room.getUser(u.getUserInfo().getId()) != null) fresque.onEnter(u, room);
-        }, 1000, TimeUnit.MILLISECONDS);
         Engine e = engines.get(event.room.getId());
         if (e == null) return;
         // l'avatar n'est pas encore posé dans la room quand l'événement part
@@ -486,6 +486,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             e.spriteSnapshot(u);
             e.sendCostumes(u);
             e.envoyerDoom(u);
+            e.envoyerFresques(u);
             e.onEnter(u);
         }, 1000, TimeUnit.MILLISECONDS);
     }
@@ -494,7 +495,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     public void onExit(UserExitRoomEvent event) {
         int id = event.user.getUserInfo().getId();
         tagMode.remove(id);
-        fresque.onExit(id);
         for (Engine e : engines.values()) {
             if (e.present.contains(id)) e.onExit(event.user);
             e.forgetPlayer(id);
@@ -527,10 +527,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             tagItem(u, room, event.furniture, mode);
             return;
         }
-        if (canEdit(u, room) && fresque.onToggle(u, room, event.furniture)) {
-            event.setCancelled(true);
-            return;
-        }
         // « quand clique » part du clic simple (paquet ClickFurni), pas du double-clic
     }
 
@@ -544,7 +540,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         String low = text.trim().toLowerCase();
         if (low.equals(":tag") || low.startsWith(":tag ") || low.equals(":tags") || low.equals(":untag")
                 || low.equals(":script") || low.startsWith(":script ") || low.equals(":coords")
-                || low.equals(":fresque") || low.startsWith(":fresque ")) {
+) {
             event.setCancelled(true);
             chatCommand(u, room, text.trim());
             return;
@@ -583,7 +579,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             return;
         }
         switch (cmd) {
-            case ":fresque" -> fresque.commande(u, room, arg);
             case ":tag" -> setTagMode(u, room, arg);
             case ":untag" -> setTagMode(u, room, "-");
             case ":tags" -> {
@@ -712,8 +707,12 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             return;
         }
         if (a.equals("fq") || a.equals("fqi") || a.equals("fqt")) {
+            Engine e = engines.get(room.getId());
+            Fresque.F f = e == null || !in.has("id") ? null : e.fresques.get(in.get("id").getAsInt());
+            if (f == null) return;
             try {
-                fresque.onChannel(u, room, a, in);
+                int[] p = fresque.onChannel(u, e, f, a, in);
+                if (p != null) e.onPeint(u, f.item, p[0], p[1], p[2]);
             } catch (Exception ignored) {
             }
             return;

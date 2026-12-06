@@ -23,14 +23,14 @@ final class Checker {
     /** Les propriétés des joueurs et des bots qu'un script ne peut pas changer. */
     static final Set<String> RESERVEES = Set.of("nom", "id", "x", "y", "case", "present", "la", "vivant", "bouge", "look", "costume");
     static final Set<String> SPECIALS = Set.of("moi", "furni", "message", "cible", "touche", "choix", "choix_texte",
-            "menu_id", "joueurs");
+            "menu_id", "joueurs", "pixel_x", "pixel_y", "pixel_couleur");
     private static final Map<String, Integer> MIN_ARGS = Map.ofEntries(Map.entry("dire", 1), Map.entry("annoncer", 1),
             Map.entry("parler", 1), Map.entry("tp", 1), Map.entry("marcher", 1), Map.entry("effet", 1),
             Map.entry("basculer", 1), Map.entry("etat", 2), Map.entry("deplacer", 2), Map.entry("supprimer", 1),
             Map.entry("barre", 1), Map.entry("etiquette", 1), Map.entry("projectile", 2), Map.entry("menu", 3),
             Map.entry("verifier", 1), Map.entry("panneau", 2), Map.entry("voile", 1), Map.entry("banniere", 1),
             Map.entry("son", 1), Map.entry("musique", 1), Map.entry("marcher_au_clic", 1), Map.entry("costume", 1), Map.entry("particules", 2), Map.entry("meteo", 1),
-            Map.entry("ecran3d", 1), Map.entry("doom", 1),
+            Map.entry("ecran3d", 1), Map.entry("doom", 1), Map.entry("fresque", 2), Map.entry("peindre", 4), Map.entry("fresque_effacer", 1),
             Map.entry("obscurite", 1), Map.entry("lumiere", 2));
 
     private final Program prog;
@@ -240,6 +240,7 @@ final class Checker {
             case "choix", "choix_texte", "menu_id" -> Kind.CHOISIT;
             case "message" -> Kind.DIT;
             case "cible" -> Kind.CLIQUE;
+            case "pixel_x", "pixel_y", "pixel_couleur" -> Kind.PEINT;
             default -> null;
         };
         if (n.equals("furni") && ctx != Kind.MARCHE && ctx != Kind.QUITTE && ctx != Kind.CLIQUE && !defined.contains("furni#"))
@@ -247,7 +248,7 @@ final class Checker {
         if (n.equals("moi") && (ctx == Kind.TIMER || ctx == Kind.DEMARRAGE))
             out.add(new Diag(line, false, "pas de « moi » dans « toutes les … » ni « au demarrage » (aucun joueur "
                     + "n'a déclenché le bloc) : utilise « pour chaque j dans joueurs »"));
-        if (need == Kind.CLIQUE && ctx == Kind.CLIQUE_CASE) need = null;
+        if (need == Kind.CLIQUE && (ctx == Kind.CLIQUE_CASE || ctx == Kind.PEINT)) need = null;
         if (need != null && need != ctx)
             out.add(new Diag(line, false, "« " + n + " » n'existe que dans « quand " + need.name().toLowerCase() + " »"));
     }

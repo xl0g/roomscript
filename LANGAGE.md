@@ -19,6 +19,7 @@ Dans le script : `#piege` = la liste des furnis nommés piege.
 | `quand clique CIBLE` | clic sur un furni, un joueur ou un bot (`cible`, et `furni` pour un furni) |
 | `quand dit "texte"` / `quand dit` | chat (`message` = le texte) |
 | `quand touche "gauche"` / `quand touche` | flèches et espace du joueur (`touche` = gauche, droite, haut, bas, espace) |
+| `quand peint` | un joueur pose un pixel sur une `fresque` (`pixel_x`, `pixel_y`, `pixel_couleur`) |
 | `toutes les 5 secondes` | minuterie (pas de `moi`) |
 | `au demarrage` | quand le script se lance |
 | `fonction nom(a, b) … fin` | fonction (`retour valeur`) |
@@ -99,9 +100,10 @@ Joueur : `.nom .x .y .case .present` + ses variables. Furni : `.x .y .z .rot .ty
 - Bibliothèques : `:script publier nom`, `:script libs`, `importer "nom"`.
 - Construction par script : `poser(...)`, `remplir(zone, "type" [, etat])` (furnis temporaires, 1000 max).
 
-## Fresque (dans le chat, sans script)
-- `:fresque creer 64x40` puis double-clic sur un furni : une toile où chacun pose un pixel. `:fresque delai 15`,
-  `:fresque cadre 0.12 0.08 0.12 0.08`, `:fresque annuler Pseudo`, `:fresque effacer`, `:fresque retirer`.
+## Fresque
+`fresque toile, {largeur: 64, hauteur: 40, delai: 15}` (marges `haut` `droite` `bas` `gauche`) · `fresque toile, rien` ·
+`peindre toile, x, y, "rouge"` (ou 1 à 16) · `couleur_pixel(toile, x, y)` · `fresque_effacer toile [, j]` ·
+`quand peint` (`pixel_x`, `pixel_y`, `pixel_couleur`, `cible`). Exemple : `examples/fresque.rs`.
 
 ## Fichiers
 - `src/roomscript/` : le plugin (Java). `res/client/roomscript.js` : l'éditeur et l'affichage dans le jeu.

@@ -20,7 +20,7 @@ final class Builtins {
             + "ajouter, retirer, contient, commence, majuscules, minuscules, maintenant, chrono, joueurs, joueur, "
             + "case, zone, furnis, furnis_en, tag, sur, liste, inverser, trier, position, compter, creer_bot, bots, distance, defiler, sin, cos, racine, pi, poser, remplir, "
             + "carte, image, ligne, bouton, rangee, jauge, minuteur, avatar, existe_media, "
-            + "cles, valeurs, copie, sauver, charger, effacer, classement, sprite, sprites";
+            + "cles, valeurs, copie, sauver, charger, effacer, classement, sprite, sprites, couleur_pixel";
 
     /** Les éléments de panneau : nom → [arguments minimum, aide]. */
     static final java.util.Map<String, String> UI_USAGE = java.util.Map.of(
@@ -281,6 +281,10 @@ final class Builtins {
             }
             case "bots" -> {
                 return eng.botList();
+            }
+            case "couleur_pixel" -> {
+                need(name, a, 3, line, "couleur_pixel(toile, x, y)  → la couleur du pixel, de 1 à 16");
+                return eng.pixel(a.get(0), a.get(1), a.get(2), line);
             }
             case "distance" -> {
                 need(name, a, 2, line, "distance(a, b)");

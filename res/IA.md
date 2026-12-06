@@ -32,6 +32,7 @@ Chaque bloc d'événement tourne dans son propre fil : plusieurs blocs peuvent s
 | `quand dit "texte"` / `quand dit` | message dans le chat (exact, sans majuscules) | `moi`, `message` |
 | `quand touche "gauche"` / `quand touche` | flèches ← → ↑ ↓ et espace du joueur (gauche, droite, haut, bas, espace) | `moi`, `touche` |
 | `quand choisit "id"` | réponse à une fenêtre `menu` ou à un `panneau` | `moi`, `choix` (numéro dès 1 ; 0 = panneau fermé par ×), `choix_texte` |
+| `quand peint` | un joueur pose un pixel sur une `fresque` | `moi`, `cible` (la toile), `pixel_x`, `pixel_y`, `pixel_couleur` |
 | `toutes les 2 secondes` | minuterie (0,5 s minimum) | aucun `moi` |
 | `au demarrage` | au lancement du script | aucun `moi` |
 | `fonction nom(a, b) … fin` | fonction (`retour valeur`) | reçoit `moi`, `furni`, `cible`… de l'appelant |
@@ -234,9 +235,17 @@ logique dans des fonctions pour pouvoir la tester.
 `:script stop` / `:script start` · `:script donnees` (combien de données gardées) / `:script donnees effacer` · `:script media` (images et sons de la bibliothèque) · staff : `:script image nom
 https://…`, `:script son nom https://…`, `:script media supprimer img:nom`. L'éditeur a : Enregistrer et lancer, Vérifier, Tester, Copier pour l'IA.
 
-### Fresque (commandes du propriétaire, sans script)
-Ce ne sont pas des commandes du langage : le propriétaire les tape dans le chat, et elles marchent même sans script.
-**Fresque collective** : un furni devient une toile de pixels où chacun pose un pixel puis attend.
-`:fresque creer 64x40` puis double-clic sur le furni · `:fresque delai 15` · `:fresque cadre 0.12 0.08 0.12 0.08`
-(marges haut droite bas gauche) · `:fresque annuler Pseudo` · `:fresque effacer` · `:fresque retirer`.
-Un script n'y touche pas : pour un jeu de dessin dans un script, utiliser des dalles (`remplir`, `etat`) ou des sprites.
+### La fresque collective (une toile de pixels pour toute la room)
+`fresque toile, {largeur: 64, hauteur: 40, delai: 15}` : le furni `toile` (mural ou au sol, ex. `furnis("ads_mtv_bigtv")[1]`
+ou `#toile`) devient une toile de pixels dessinée sur le furni. Chaque joueur clique dessus : un atelier s'ouvre en grand
+(palette de 16 couleurs, qui a posé chaque pixel au survol, bouton timelapse qui rejoue la fresque en accéléré). Il pose
+un pixel puis attend `delai` secondes avant le suivant. Réglages en plus : `haut`, `droite`, `bas`, `gauche` (marges en
+part de la taille du furni, pour tomber pile sur l'écran d'une télé : `{haut: 0.12, bas: 0.12, gauche: 0.08, droite: 0.08}`),
+`pente: "g"|"d"|"aucune"`. 4 toiles par room, 128 × 128 au plus. Les pixels sont **gardés d'une fois sur l'autre**
+(même toile = même furni) ; la toile disparaît quand le script s'arrête et revient au prochain `fresque`.
+`fresque toile, rien` : l'enlever. Couleurs : 1 à 16 ou leur nom : blanc (1, le fond), gris, gris fonce, noir, brun,
+rouge, orange, jaune, vert clair, vert, turquoise, bleu, bleu nuit, violet, rose, beige.
+`peindre toile, x, y, couleur` : le script pose un pixel (x de 0 à largeur - 1, y de 0 à hauteur - 1, sans délai) ;
+`couleur_pixel(toile, x, y)` → sa couleur (1 à 16) ; `fresque_effacer toile` (tout) ou `fresque_effacer toile, j` (ou un pseudo) :
+retire les pixels d'un joueur. `quand peint` … `fin` : un joueur vient de poser un pixel (`moi`, `cible` = la toile,
+`pixel_x`, `pixel_y`, `pixel_couleur`). Exemple : `examples/fresque.rs`.

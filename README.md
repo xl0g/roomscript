@@ -31,7 +31,9 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
   portraits d'avatars cliquables, boutons, jauges, comptes à rebours ; voile sur l'écran (la nuit), flash, secousse,
   grands titres, sons et musique. Les joueurs n'écrivent **ni HTML ni JavaScript** : le script décrit, le client dessine
   avec ses propres composants.
-- **La fresque collective** (sans script, voir plus bas).
+- **La fresque collective** : `fresque toile, {largeur: 64, hauteur: 40}` transforme un furni en toile de pixels ;
+  chacun clique dessus, pose un pixel puis attend, voit qui a posé quoi et rejoue la fresque en timelapse. Les pixels
+  sont gardés en base ; le script peut peindre lui-même (`peindre`) et réagir (`quand peint`).
 - **Le vrai DOOM sur une télé de la room** : assis sur le canapé, un joueur joue, toute la room regarde la même partie
   (moteur libre Chocolate Doom et niveaux Freedoom, hébergés par l'hôtel : voir `res/doom/README.md`).
 - **L'obscurité et la lumière** : la room plonge dans le noir, percé par les halos des joueurs et des torches.
@@ -58,19 +60,6 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
 
 La référence complète du langage est dans [`res/IA.md`](res/IA.md), le texte même que reçoit l'IA d'un joueur.
 [`LANGAGE.md`](LANGAGE.md) en est le résumé.
-
-## La fresque collective (sans script)
-
-Un outil pour les propriétaires de rooms (ou ceux qui ont les droits, avec la permission RoomScript), sans écrire
-de script :
-
-- **La fresque collective** : un furni (mural ou au sol) devient une toile de pixels. Chacun clique dessus, choisit
-  une couleur et pose un pixel, puis attend avant le suivant. Au survol, on voit qui a posé chaque pixel ; un bouton
-  rejoue toute la fresque en accéléré (timelapse). `:fresque creer 64x40` puis double-clic sur le furni ;
-  `:fresque delai 15` (secondes entre deux pixels) ; `:fresque cadre 0.12 0.08 0.12 0.08` (marges haut, droite, bas,
-  gauche, pour tomber pile sur l'écran du furni) ; `:fresque annuler Pseudo` (retire tous ses pixels) ;
-  `:fresque effacer` ; `:fresque retirer`. Tout est gardé en base (128 × 128 au plus, 4 fresques par room,
-  200 000 pixels par fresque).
 
 ## Permissions
 
