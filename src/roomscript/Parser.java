@@ -14,7 +14,7 @@ final class Parser {
     static final Set<String> COMMANDS = Set.of("dire", "annoncer", "tp", "teleporter", "effet", "geler", "liberer",
             "expulser", "basculer", "etat", "deplacer", "log", "afficher", "parler", "marcher", "supprimer", "barre",
             "hud", "etiquette", "projectile", "menu", "verifier", "panneau", "voile", "flash", "secouer", "banniere", "son",
-            "musique", "marcher_au_clic", "costume", "particules", "meteo");
+            "musique", "marcher_au_clic", "costume", "particules", "meteo", "monde3d", "vue3d", "deplacer3d", "mur3d");
     static final Set<String> RESERVED = Set.of("quand", "fin", "si", "alors", "sinon", "tant", "faire", "pour",
             "chaque", "dans", "repeter", "fois", "attendre", "stop", "sortir", "retour", "et", "ou", "non", "vrai",
             "faux", "rien", "local", "fonction");
@@ -234,12 +234,13 @@ final class Parser {
                 kind = Kind.TOUCHE;
                 if (peek().t() != T.NL && peek().t() != T.EOF) arg = expr();
             }
+            case "tire" -> kind = Kind.TIRE;
             case "dit" -> {
                 kind = Kind.DIT;
                 if (peek().t() != T.NL && peek().t() != T.EOF) arg = expr();
             }
             default -> throw new ScriptError(w.line(), "événement inconnu « " + w.k()
-                    + " » (possibles : entre, sort, marche sur, quitte, clique, dit, touche, choisit)");
+                    + " » (possibles : entre, sort, marche sur, quitte, clique, dit, touche, choisit, tire)");
         }
         List<Stmt> body = block(line, "le « quand " + w.k() + " »");
         fin();

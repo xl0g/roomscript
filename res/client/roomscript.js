@@ -123,6 +123,7 @@
         ['Bots, barres, bandeau', 'z = creer_bot("Zombie", "hd-180-1361.ch-215-1218", case(3, 1))\nmarcher z, case(5, 9)     supprimer z     bots()  (tous les bots du script)\nz.pv = 2   z.bouge   z.case   distance(z, moi)\nquand clique zombies … fin   (clic sur un bot, un joueur ou un furni ; « cible » = ce qui est cliqué)\nbarre z, z.pv, 2            barre de vie au-dessus (furni, joueur ou bot)\nbarre #mur[1], 30, 40, "Mur"   ·   barre z, rien  (enlever)\netiquette z, "♔", "#ffffff"   texte au-dessus (etiquette z, rien pour l\'enlever)\nhud "Vague {vague}"          bandeau en haut de l\'écran pour toute la room\nf = poser("hween13_castleturret1", case(5, 5))   furni temporaire (supprimer f)\nprojectile tour, z, "#ffe066", 6, faux   tir animé (vrai = explosion)\nmenu moi, "achat", "Titre", ["Choix 1", "Choix 2"]  puis  quand choisit "achat" … fin  (« choix » = numéro)'],
         ['Panneaux, images, sons', 'panneau moi, "role", "Ton rôle", [carte("Voyante", "img:voyante", "Chaque nuit…"), bouton("OK")]\n  → quand choisit "role" … fin   (choix = n° du bouton, 0 = fermé)   ·   panneau j, "role", rien  (fermer)\n  options : "fixe" (pas de ×) "large" "etroit" "modal" "retourner" (cartes retournées) "garder" "haut" "bas"\néléments : carte(titre, image, texte, "#coul") · image("img:nom") · ligne("texte", "grand") · bouton("OK") ou bouton(carte(…))\n           rangee([…]) · jauge(v, max, "PV") · minuteur(30) · avatar(j, "légende")  ·  un texte seul = une ligne\nimages : "img:nom" (bibliothèque, « :script media ») · un emoji "🐺" · "https://…" (rangs autorisés)\nvoile "#0a0a30", 0.7, 2   (toute la room ; voile rien)   ·   flash "#ff0000"   ·   secouer\nbanniere "LA NUIT TOMBE", 3   ·   son "son:hurlement", 80\nparticules golem, "explosion"  (etincelles fumee feu confettis coeurs bulles etoiles magie eclaboussures)   ·   meteo "neige" / meteo rien   ·   musique "son:nuit", 40 / musique rien\n(voile, flash, secouer, banniere, son, musique : toute la room ; un joueur en premier pour lui seul)'],
         ['Sprites, clics, sauvegarde, dictionnaires', 's = sprite("img:soldat", case(5, 5))   (ou un emoji "🌲" ; sprite(image, case, taille))\ndeplacer s, case(8, 5), 0.6   (glisse en 0,6 s)  ·  supprimer s  ·  sprites()\ns.image = "🔥"  s.taille = 1.5  s.hauteur = 1  s.visible = faux  s.pour = [moi]  s.cliquable = vrai\nquand clique s … fin   ·   barre s, 3, 5   ·   etiquette s, "Roi"\nquand clique case … fin   (cible = la case cliquée)   ·   marcher_au_clic faux  (le clic ne fait plus marcher)\nsauver(moi, "niveau", 3) · charger(moi, "niveau", 1) · sauver("record", 42) · effacer(moi, "niveau")\nclassement("score", 10) → [[nom, score], …]   (classement("temps", 10, "croissant"))\nd = {pv: 10, nom: "Rex"}   d.pv -= 1   d["nom"]   cles(d)   valeurs(d)   "pv" dans d   pour chaque k dans d\nj.look (son look) · creer_bot("Clone", j.look, case) · costume j, autre.look · costume j, rien (vrai look)'],
+        ['3D', 'monde3d {carte: ["#####", "#...#", "#####"], murs: {"#": "pierre:#777"}, sol: "#333", plafond: "#111"}\nvue3d moi, vrai, 1.5, 1.5   ·   vue3d moi, faux\no = objet3d("👻", 3.5, 1.5)   ·   deplacer3d o, 2.5, 1.5, 0.3   ·   supprimer o\nquand tire … fin   (cible = objet ou joueur touché)   ·   moi.x3d moi.y3d   ·   distance3d(o, moi)   ·   ligne_de_vue(o, moi)\nmur3d_en(x, y)   ·   mur3d x, y, "."  (ouvrir une porte)   ·   exemple complet : La Crypte'],
         ['Logique', 'si x > 3 alors … sinon si … sinon … fin\nsi cond alors <une instruction>   (sur une ligne)\ntant que cond … fin     repeter 3 fois … fin\npour i de 1 a 10 … fin  pour chaque j dans joueurs … fin\nattendre 2   (secondes ; aussi 500 ms, 1 minute)\nstop · sortir (d\'une boucle) · retour valeur\nfonction nom(a, b) … fin'],
         ['Variables', 'score = 0              globale à la room\nlocal t = 3            seulement dans ce bloc\nmoi.vies = 3           à chaque joueur la sienne\nmoi.nom moi.x moi.y    joueur ;  furni.etat furni.x furni.type\n"Salut {moi.nom} !"    texte avec valeurs dedans\net ou non · = != < > · dans · + - * / %\nListes : [1, 2, 3]   l[1] est le premier'],
         ['Fonctions', 'hasard(1, 6) · hasard(liste) · melanger(l) · prendre(l, n)\nlongueur(x) · ajouter(l, x) · retirer(l, x) · position(l, x)\ntrier(l) · inverser(l) · liste(5) → [1..5]\nmaintenant() · chrono(secondes) → 1:05.3\njoueurs · joueur("pseudo") · sur(j, cible)\nfurnis("type") · furnis_en(x, y) · tag("nom")\narrondi · plancher · abs · min · max · texte · nombre\nminuscules · majuscules · commence · contient'],
@@ -1059,7 +1060,7 @@
     }
 
     function flash(c, d) {
-        var f = el('div', 'position:fixed;inset:0;z-index:36;pointer-events:none;opacity:.85;background:' + col(c, '#fff')
+        var f = el('div', 'position:fixed;inset:0;z-index:41;pointer-events:none;opacity:.85;background:' + col(c, '#fff')
             + ';transition:opacity ' + (d || 0.5) + 's ease-out');
         document.body.appendChild(f);
         requestAnimationFrame(function () { requestAnimationFrame(function () { f.style.opacity = '0'; }); });
@@ -1232,6 +1233,10 @@
     /** Le script s'arrête ou le joueur change de room : tout ce qu'il affichait disparaît. */
     function resetFx(room) {
         sprClear();
+        fermer3();
+        w3 = null;
+        o3 = {};
+        p3 = {};
         parts = [];
         emitters = [];
         setWeather(null);
@@ -1660,6 +1665,388 @@
         }
     }
 
+    // --- la vue 3D (raycasting) : le niveau, les objets et les autres joueurs, dessinés ici -------------
+    var w3 = null;                       // { room, rows: [[c…]…], murs, sol, plafond }
+    var v3 = { on: false, x: 1.5, y: 1.5, a: 0 };
+    var o3 = {}, p3 = {};
+    var c3 = null, x3 = null, c3Loop = false, keys3 = {}, last3 = 0, lastSend3 = 0, sent3 = null, flash3 = 0, lastShot3 = 0;
+    var tex3 = {}, emo3 = {}, quit3 = null, hint3 = null, mini3 = true;
+    var RES3 = 420, FOV3 = 0.66, R3 = 0.2;
+
+    function rng(seed) {
+        return function () {
+            seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+            var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+            t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+            return ((t ^ t >>> 14) >>> 0) / 4294967296;
+        };
+    }
+
+    function shade(col, f) {
+        var cv = document.createElement('canvas').getContext('2d');
+        cv.fillStyle = col;
+        var h = cv.fillStyle;
+        if (h[0] !== '#') return col;
+        var r = parseInt(h.substr(1, 2), 16), g = parseInt(h.substr(3, 2), 16), b = parseInt(h.substr(5, 2), 16);
+        var k = function (v) { return Math.max(0, Math.min(255, Math.round(f >= 1 ? v + (255 - v) * (f - 1) : v * f))); };
+        return 'rgb(' + k(r) + ',' + k(g) + ',' + k(b) + ')';
+    }
+
+    // la texture 64 × 64 d'un caractère de mur
+    function texture3(ch) {
+        if (tex3[ch]) return tex3[ch];
+        var def = (w3 && w3.murs && w3.murs[ch]) || { p: ch === 'P' ? 'porte' : 'brique', c: '#8b3a2b' };
+        var cv = document.createElement('canvas');
+        cv.width = cv.height = 64;
+        var g = cv.getContext('2d');
+        var col = typeof def.c === 'string' && COLOR_OK.test(def.c) ? def.c : '#888';
+        var R = rng(ch.charCodeAt(0) * 7919 + 13);
+        if (def.m) {
+            g.fillStyle = '#555';
+            g.fillRect(0, 0, 64, 64);
+            getMedia(def, function (url) {
+                if (!url) return;
+                var im = new Image();
+                im.onload = function () { g.drawImage(im, 0, 0, 64, 64); };
+                im.src = url;
+            });
+        } else if (def.p === 'brique') {
+            g.fillStyle = shade(col, 0.45); g.fillRect(0, 0, 64, 64);
+            for (var row = 0; row < 4; row++) for (var bx = -1; bx < 3; bx++) {
+                var x0 = bx * 32 + (row % 2) * 16;
+                g.fillStyle = shade(col, 0.85 + R() * 0.3);
+                g.fillRect(x0 + 1, row * 16 + 1, 30, 14);
+                g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x0 + 1, row * 16 + 12, 30, 3);
+            }
+        } else if (def.p === 'pierre') {
+            g.fillStyle = shade(col, 0.4); g.fillRect(0, 0, 64, 64);
+            for (var k = 0; k < 14; k++) {
+                var sx = R() * 64, sy = R() * 64, sw = 12 + R() * 18, sh = 9 + R() * 12;
+                g.fillStyle = shade(col, 0.75 + R() * 0.45);
+                g.beginPath();
+                if (g.roundRect) g.roundRect(sx - sw / 2, sy - sh / 2, sw, sh, 4); else g.rect(sx - sw / 2, sy - sh / 2, sw, sh);
+                g.fill();
+            }
+        } else if (def.p === 'bois' || def.p === 'porte') {
+            for (var pl = 0; pl < 4; pl++) {
+                g.fillStyle = shade(col, 0.85 + R() * 0.25); g.fillRect(pl * 16, 0, 16, 64);
+                g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(pl * 16, 0, 1, 64);
+                g.strokeStyle = 'rgba(0,0,0,0.15)';
+                for (var gr = 0; gr < 3; gr++) { g.beginPath(); var gx = pl * 16 + 3 + R() * 10; g.moveTo(gx, 0); g.bezierCurveTo(gx + 3, 20, gx - 3, 44, gx + 1, 64); g.stroke(); }
+            }
+            if (def.p === 'porte') {
+                g.strokeStyle = shade(col, 0.4); g.lineWidth = 4; g.strokeRect(2, 2, 60, 62);
+                g.fillStyle = '#d9b45a'; g.beginPath(); g.arc(50, 34, 3, 0, 6.3); g.fill();
+            }
+        } else if (def.p === 'metal') {
+            var gd = g.createLinearGradient(0, 0, 64, 64);
+            gd.addColorStop(0, shade(col, 1.25)); gd.addColorStop(0.5, shade(col, 0.85)); gd.addColorStop(1, shade(col, 1.1));
+            g.fillStyle = gd; g.fillRect(0, 0, 64, 64);
+            g.strokeStyle = 'rgba(0,0,0,0.4)'; g.strokeRect(1, 1, 62, 30); g.strokeRect(1, 33, 62, 30);
+            g.fillStyle = shade(col, 1.4);
+            [[5, 5], [58, 5], [5, 27], [58, 27], [5, 37], [58, 37], [5, 59], [58, 59]].forEach(function (r) { g.beginPath(); g.arc(r[0], r[1], 1.8, 0, 6.3); g.fill(); });
+        } else {
+            g.fillStyle = col; g.fillRect(0, 0, 64, 64);
+            for (var n = 0; n < 120; n++) { g.fillStyle = 'rgba(0,0,0,' + (R() * 0.12) + ')'; g.fillRect(R() * 64, R() * 64, 2, 2); }
+        }
+        tex3[ch] = cv;
+        return cv;
+    }
+
+    // l'image d'un objet (emoji dessiné, ou image de la bibliothèque)
+    function image3(o) {
+        if (o.img) {
+            if (!o.im && !o.loading) {
+                o.loading = true;
+                getMedia(o.img, function (url) {
+                    if (!url) return;
+                    var im = new Image();
+                    im.onload = function () { o.im = im; };
+                    im.src = url;
+                });
+            }
+            return o.im || null;
+        }
+        var e = o.e || '?';
+        if (!emo3[e]) {
+            var cv = document.createElement('canvas');
+            cv.width = cv.height = 96;
+            var g = cv.getContext('2d');
+            g.font = '80px "Apple Color Emoji","Segoe UI Emoji",sans-serif';
+            g.textAlign = 'center'; g.textBaseline = 'middle';
+            g.fillText(e, 48, 54);
+            emo3[e] = cv;
+        }
+        return emo3[e];
+    }
+
+    function libre3(x, y) {
+        if (!w3) return false;
+        var ix = Math.floor(x), iy = Math.floor(y);
+        if (iy < 0 || iy >= w3.rows.length || ix < 0 || ix >= w3.rows[iy].length) return false;
+        var c = w3.rows[iy][ix];
+        return c === '.' || c === ' ';
+    }
+
+    function ouvrir3() {
+        if (!c3 || !document.body.contains(c3)) {
+            c3 = el('canvas', 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:39;image-rendering:pixelated;cursor:crosshair;background:#000');
+            x3 = c3.getContext('2d');
+            c3.addEventListener('click', function () {
+                if (document.pointerLockElement !== c3) { try { c3.requestPointerLock(); } catch (e) { /* rien */ } }
+                else tirer3();
+            });
+            c3.addEventListener('mousemove', function (e) {
+                if (document.pointerLockElement === c3) v3.a += (e.movementX || 0) * 0.0028;
+            });
+            document.body.appendChild(c3);
+            quit3 = el('button', 'position:fixed;right:14px;top:14px;z-index:42;border:2px solid rgba(255,255,255,.35);border-radius:8px;'
+                + 'background:rgba(20,22,34,.85);color:#fff;font:bold 13px Ubuntu,Arial,sans-serif;padding:6px 12px;cursor:pointer', '✖ Quitter la 3D');
+            quit3.type = 'button';
+            quit3.addEventListener('click', function () { send({ a: 'q3' }); fermer3(); });
+            document.body.appendChild(quit3);
+            hint3 = el('div', 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:42;pointer-events:none;padding:5px 12px;border-radius:8px;'
+                + 'background:rgba(20,22,34,.7);color:#fff;font:12px Ubuntu,Arial,sans-serif', 'Clique pour viser à la souris · ZQSD / WASD / flèches pour bouger · clic ou Espace pour tirer · M : carte · Échap libère la souris');
+            document.body.appendChild(hint3);
+        }
+        v3.on = true;
+        sent3 = null;
+        if (!c3Loop) {
+            c3Loop = true;
+            last3 = performance.now();
+            requestAnimationFrame(frame3);
+        }
+    }
+
+    function fermer3() {
+        v3.on = false;
+        keys3 = {};
+        if (document.pointerLockElement === c3) { try { document.exitPointerLock(); } catch (e) { /* rien */ } }
+        if (c3) c3.remove();
+        if (quit3) quit3.remove();
+        if (hint3) hint3.remove();
+        c3 = quit3 = hint3 = null;
+    }
+
+    function tirer3() {
+        var t = performance.now();
+        if (t - lastShot3 < 250) return;
+        lastShot3 = t;
+        flash3 = 8;
+        send({ a: 'tir' });
+    }
+
+    var CODES3 = { KeyW: 1, KeyS: 1, KeyA: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Space: 1, KeyM: 1 };
+    window.addEventListener('keydown', function (e) {
+        if (!v3.on || !CODES3[e.code]) return;
+        var t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.code === 'Space') { tirer3(); return; }
+        if (e.code === 'KeyM') { mini3 = !mini3; return; }
+        keys3[e.code] = true;
+    }, true);
+    window.addEventListener('keyup', function (e) {
+        if (CODES3[e.code]) keys3[e.code] = false;
+    }, true);
+
+    function bouger3(dt) {
+        var sp = 3 * dt, rot = 2.4 * dt;
+        if (keys3.ArrowLeft) v3.a -= rot;
+        if (keys3.ArrowRight) v3.a += rot;
+        var dx = Math.cos(v3.a), dy = Math.sin(v3.a), mx = 0, my = 0;
+        if (keys3.KeyW || keys3.ArrowUp) { mx += dx; my += dy; }
+        if (keys3.KeyS || keys3.ArrowDown) { mx -= dx; my -= dy; }
+        if (keys3.KeyA) { mx += dy; my -= dx; }
+        if (keys3.KeyD) { mx -= dy; my += dx; }
+        var l = Math.hypot(mx, my);
+        if (l > 0) {
+            mx = mx / l * sp; my = my / l * sp;
+            var nx = v3.x + mx, ny = v3.y + my;
+            if (libre3(nx + Math.sign(mx) * R3, v3.y)) v3.x = nx;
+            if (libre3(v3.x, ny + Math.sign(my) * R3)) v3.y = ny;
+        }
+        var t = performance.now();
+        if (t - lastSend3 > 140 && (!sent3 || Math.abs(sent3.x - v3.x) + Math.abs(sent3.y - v3.y) > 0.02 || Math.abs(sent3.a - v3.a) > 0.05)) {
+            lastSend3 = t;
+            sent3 = { x: v3.x, y: v3.y, a: v3.a };
+            send({ a: 'p3', x: Math.round(v3.x * 100) / 100, y: Math.round(v3.y * 100) / 100, an: Math.round(v3.a * 100) / 100 });
+        }
+    }
+
+    function frame3(now) {
+        if (!v3.on || !w3 || !c3 || currentRoomId() !== w3.room) {
+            c3Loop = false;
+            if (v3.on && w3 && currentRoomId() !== w3.room) fermer3();
+            return;
+        }
+        var dt = Math.min(0.1, (now - last3) / 1000);
+        last3 = now;
+        bouger3(dt);
+        var W = RES3, H = Math.max(180, Math.round(RES3 * window.innerHeight / Math.max(1, window.innerWidth)));
+        if (c3.width !== W || c3.height !== H) { c3.width = W; c3.height = H; }
+        var g = x3;
+        g.imageSmoothingEnabled = false;
+        // plafond et sol
+        var gc = g.createLinearGradient(0, 0, 0, H / 2);
+        gc.addColorStop(0, shade(w3.plafond, 1.1)); gc.addColorStop(1, shade(w3.plafond, 0.35));
+        g.fillStyle = gc; g.fillRect(0, 0, W, H / 2);
+        var gs = g.createLinearGradient(0, H / 2, 0, H);
+        gs.addColorStop(0, shade(w3.sol, 0.3)); gs.addColorStop(1, shade(w3.sol, 1.05));
+        g.fillStyle = gs; g.fillRect(0, H / 2, W, H / 2);
+        var dirX = Math.cos(v3.a), dirY = Math.sin(v3.a), plX = -dirY * FOV3, plY = dirX * FOV3;
+        var zb = new Float32Array(W);
+        for (var x = 0; x < W; x++) {
+            var cam = 2 * x / W - 1, rdx = dirX + plX * cam, rdy = dirY + plY * cam;
+            var mapX = Math.floor(v3.x), mapY = Math.floor(v3.y);
+            var ddx = Math.abs(1 / rdx), ddy = Math.abs(1 / rdy), stepX, stepY, sdx, sdy, side = 0, ch = null;
+            if (rdx < 0) { stepX = -1; sdx = (v3.x - mapX) * ddx; } else { stepX = 1; sdx = (mapX + 1 - v3.x) * ddx; }
+            if (rdy < 0) { stepY = -1; sdy = (v3.y - mapY) * ddy; } else { stepY = 1; sdy = (mapY + 1 - v3.y) * ddy; }
+            for (var n = 0; n < 128; n++) {
+                if (sdx < sdy) { sdx += ddx; mapX += stepX; side = 0; } else { sdy += ddy; mapY += stepY; side = 1; }
+                if (mapY < 0 || mapY >= w3.rows.length || mapX < 0 || mapX >= w3.rows[mapY].length) { ch = '#'; break; }
+                var c = w3.rows[mapY][mapX];
+                if (c !== '.' && c !== ' ') { ch = c; break; }
+            }
+            var perp = side === 0 ? sdx - ddx : sdy - ddy;
+            if (perp < 0.01) perp = 0.01;
+            zb[x] = perp;
+            if (!ch) continue;
+            var lh = H / perp, top = H / 2 - lh / 2;
+            var wx = side === 0 ? v3.y + perp * rdy : v3.x + perp * rdx;
+            wx -= Math.floor(wx);
+            var tx = Math.floor(wx * 64);
+            if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tx = 63 - tx;
+            g.drawImage(texture3(ch), tx, 0, 1, 64, x, top, 1, lh);
+            var dark = Math.min(0.88, (side ? 0.22 : 0) + perp / 13);
+            if (dark > 0.02) { g.fillStyle = 'rgba(0,0,0,' + dark.toFixed(2) + ')'; g.fillRect(x, top, 1, lh); }
+        }
+        // les objets et les autres joueurs (de loin à près)
+        var list = [];
+        Object.keys(o3).forEach(function (id) {
+            var o = o3[id];
+            if (o.v === 0) return;
+            var k = o.dur > 0 ? Math.min(1, (now - o.t0) / (o.dur * 1000)) : 1;
+            list.push({ x: o.fx + (o.x - o.fx) * k, y: o.fy + (o.y - o.fy) * k, im: image3(o), s: o.s || 1, h: o.h || 0 });
+        });
+        Object.keys(p3).forEach(function (id) {
+            var p = p3[id];
+            if (!p.im && !p.loading && p.f) {
+                p.loading = true;
+                renderFigure(p.f, function (img) { p.im = img; });
+            }
+            list.push({ x: p.x, y: p.y, im: p.im || image3({ e: '🧍' }), s: 1, h: 0, n: p.n });
+        });
+        list.forEach(function (s) { s.d = (s.x - v3.x) * (s.x - v3.x) + (s.y - v3.y) * (s.y - v3.y); });
+        list.sort(function (a, b) { return b.d - a.d; });
+        var inv = 1 / (plX * dirY - dirX * plY);
+        list.forEach(function (s) {
+            if (!s.im) return;
+            var sx = s.x - v3.x, sy = s.y - v3.y;
+            var tX = inv * (dirY * sx - dirX * sy), tY = inv * (-plY * sx + plX * sy);
+            if (tY <= 0.15) return;
+            var scx = (W / 2) * (1 + tX / tY);
+            var unit = H / tY;
+            var iw = s.im.naturalWidth || s.im.width || 1, ih = s.im.naturalHeight || s.im.height || 1;
+            var sh = unit * 0.9 * s.s, sw = sh * iw / ih;
+            var bottom = H / 2 + unit * 0.5 - s.h * unit;
+            var topY = bottom - sh;
+            var x0 = Math.floor(scx - sw / 2), x1 = Math.floor(scx + sw / 2);
+            for (var xx = Math.max(0, x0); xx < Math.min(W, x1); xx++) {
+                if (tY >= zb[xx]) continue;
+                var txx = Math.floor((xx - (scx - sw / 2)) * iw / sw);
+                g.drawImage(s.im, txx, 0, 1, ih, xx, topY, 1, sh);
+            }
+            if (s.n && tY < 9 && scx > 0 && scx < W && tY < zb[Math.max(0, Math.min(W - 1, Math.floor(scx)))]) {
+                g.font = 'bold 9px Ubuntu,Arial,sans-serif';
+                g.textAlign = 'center';
+                g.fillStyle = '#000'; g.fillText(s.n, scx + 1, topY - 2);
+                g.fillStyle = '#fff'; g.fillText(s.n, scx, topY - 3);
+            }
+        });
+        // le bâton magique et le viseur
+        var bx = W * 0.72, by = H;
+        g.strokeStyle = '#5a3a1a'; g.lineWidth = 6;
+        g.beginPath(); g.moveTo(bx + 30, by + 4); g.lineTo(bx - 4, by - H * 0.28); g.stroke();
+        g.strokeStyle = '#8b5a2b'; g.lineWidth = 3;
+        g.beginPath(); g.moveTo(bx + 28, by + 4); g.lineTo(bx - 5, by - H * 0.28); g.stroke();
+        var orb = flash3 > 0 ? 11 + flash3 : 8 + Math.sin(now / 200) * 1.5;
+        var og = g.createRadialGradient(bx - 5, by - H * 0.3, 1, bx - 5, by - H * 0.3, orb * 2.2);
+        og.addColorStop(0, '#ffffff'); og.addColorStop(0.35, flash3 > 0 ? '#ffe27a' : '#7fdcff'); og.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = og; g.beginPath(); g.arc(bx - 5, by - H * 0.3, orb * 2.2, 0, 6.3); g.fill();
+        if (flash3 > 0) {
+            g.strokeStyle = 'rgba(255,240,160,' + (flash3 / 8) + ')'; g.lineWidth = 2;
+            g.beginPath(); g.moveTo(bx - 5, by - H * 0.3); g.lineTo(W / 2, H / 2); g.stroke();
+            flash3--;
+        }
+        g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(W / 2 - 6, H / 2); g.lineTo(W / 2 - 2, H / 2); g.moveTo(W / 2 + 2, H / 2); g.lineTo(W / 2 + 6, H / 2);
+        g.moveTo(W / 2, H / 2 - 6); g.lineTo(W / 2, H / 2 - 2); g.moveTo(W / 2, H / 2 + 2); g.lineTo(W / 2, H / 2 + 6); g.stroke();
+        // la carte
+        if (mini3 && w3.rows.length <= 48) {
+            var cs = Math.max(2, Math.floor(70 / Math.max(w3.rows.length, w3.rows[0].length)));
+            g.globalAlpha = 0.75;
+            g.fillStyle = '#000'; g.fillRect(4, 4, w3.rows[0].length * cs + 2, w3.rows.length * cs + 2);
+            for (var my = 0; my < w3.rows.length; my++) for (var mx = 0; mx < w3.rows[my].length; mx++) {
+                var cc = w3.rows[my][mx];
+                if (cc !== '.' && cc !== ' ') { g.fillStyle = cc === 'P' ? '#c58a3a' : '#9aa0b5'; g.fillRect(5 + mx * cs, 5 + my * cs, cs, cs); }
+            }
+            Object.keys(p3).forEach(function (id) { g.fillStyle = '#6cb6ff'; g.fillRect(5 + p3[id].x * cs - 1, 5 + p3[id].y * cs - 1, 3, 3); });
+            g.fillStyle = '#ffe066';
+            g.beginPath(); g.arc(5 + v3.x * cs, 5 + v3.y * cs, 2, 0, 6.3); g.fill();
+            g.strokeStyle = '#ffe066'; g.beginPath(); g.moveTo(5 + v3.x * cs, 5 + v3.y * cs); g.lineTo(5 + (v3.x + dirX * 1.5) * cs, 5 + (v3.y + dirY * 1.5) * cs); g.stroke();
+            g.globalAlpha = 1;
+        }
+        requestAnimationFrame(frame3);
+    }
+
+    function onMsg3(d) {
+        if (d.t === 'w3d') {
+            w3 = { room: d.room, rows: (d.rows || []).map(function (r) { return String(r).split(''); }), murs: d.murs || {},
+                sol: typeof d.sol === 'string' && COLOR_OK.test(d.sol) ? d.sol : '#3a3a3a',
+                plafond: typeof d.plafond === 'string' && COLOR_OK.test(d.plafond) ? d.plafond : '#1b1b2a' };
+            tex3 = {};
+        } else if (d.t === 'm3d') {
+            if (w3 && w3.rows[d.y] && typeof d.c === 'string') w3.rows[d.y][d.x] = d.c.charAt(0);
+        } else if (d.t === 'v3d') {
+            if (d.fix) { v3.x = +d.x; v3.y = +d.y; sent3 = null; return; }
+            if (d.on) {
+                v3.x = +d.x; v3.y = +d.y; v3.a = +d.a || 0;
+                ouvrir3();
+            } else {
+                fermer3();
+            }
+        } else if (d.t === 'o3d') {
+            if (d.reset) o3 = {};
+            (d.del || []).forEach(function (id) { delete o3[id]; });
+            var now = performance.now();
+            (d.up || []).forEach(function (u) {
+                var o = o3[u.i];
+                if (!o) {
+                    o = o3[u.i] = { x: u.x, y: u.y, fx: u.x, fy: u.y, t0: now, dur: 0 };
+                } else if (o.x !== u.x || o.y !== u.y) {
+                    var k = o.dur > 0 ? Math.min(1, (now - o.t0) / (o.dur * 1000)) : 1;
+                    o.fx = o.fx + (o.x - o.fx) * k; o.fy = o.fy + (o.y - o.fy) * k; o.t0 = now;
+                }
+                var key = u.img ? 'm:' + u.img.m + (u.img.h || '') : 'e:' + u.e;
+                if (key !== o.key) { o.key = key; o.im = null; o.loading = false; }
+                o.x = u.x; o.y = u.y; o.dur = +u.d || 0; o.s = +u.s || 1; o.h = +u.h || 0; o.v = u.v === 0 ? 0 : 1;
+                o.img = u.img || null; o.e = u.e;
+                if (!o.dur) { o.fx = o.x; o.fy = o.y; }
+            });
+        } else if (d.t === 'p3d') {
+            var seen = {};
+            (d.l || []).forEach(function (p) {
+                seen[p.u] = true;
+                var q = p3[p.u] || (p3[p.u] = {});
+                if (q.f !== p.f) { q.f = p.f; q.im = null; q.loading = false; }
+                q.x = +p.x; q.y = +p.y; q.a = +p.a; q.n = String(p.n || '');
+            });
+            Object.keys(p3).forEach(function (u) { if (!seen[u]) delete p3[u]; });
+        }
+    }
+
     function onMessage(data) {
         if (!data || typeof data.t !== 'string') return;
         if (data.t === 'fx') {
@@ -1711,6 +2098,10 @@
         }
         if (data.t === 'spr') {
             onSpr(data);
+            return;
+        }
+        if (data.t === 'w3d' || data.t === 'v3d' || data.t === 'o3d' || data.t === 'p3d' || data.t === 'm3d') {
+            if (data.room === currentRoomId() || data.t === 'w3d') onMsg3(data);
             return;
         }
         if (data.t === 'open') {

@@ -43,7 +43,7 @@ final class Ast {
     record Cmd(int line, String name, List<Expr> args) implements Stmt {}
     record ExprStmt(int line, Expr e) implements Stmt {}
 
-    enum Kind { ENTRE, SORT, MARCHE, QUITTE, CLIQUE, CLIQUE_CASE, DIT, TOUCHE, CHOISIT, TIMER, DEMARRAGE }
+    enum Kind { ENTRE, SORT, MARCHE, QUITTE, CLIQUE, CLIQUE_CASE, DIT, TOUCHE, CHOISIT, TIMER, DEMARRAGE, TIRE }
 
     record Handler(int line, Kind kind, Expr arg, double factor, List<Stmt> body) {}
 

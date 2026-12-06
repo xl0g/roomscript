@@ -20,7 +20,8 @@ final class Builtins {
             + "ajouter, retirer, contient, commence, majuscules, minuscules, maintenant, chrono, joueurs, joueur, "
             + "case, zone, furnis, furnis_en, tag, sur, liste, inverser, trier, position, compter, creer_bot, bots, distance, defiler, sin, cos, racine, pi, poser, remplir, "
             + "carte, image, ligne, bouton, rangee, jauge, minuteur, avatar, existe_media, "
-            + "cles, valeurs, copie, sauver, charger, effacer, classement, sprite, sprites";
+            + "cles, valeurs, copie, sauver, charger, effacer, classement, sprite, sprites, "
+            + "objet3d, objets3d, distance3d, ligne_de_vue, mur3d_en";
 
     /** Les éléments de panneau : nom → [arguments minimum, aide]. */
     static final java.util.Map<String, String> UI_USAGE = java.util.Map.of(
@@ -350,6 +351,30 @@ final class Builtins {
             }
             case "sprites" -> {
                 return eng.spriteList();
+            }
+            case "objet3d" -> {
+                need(name, a, 3, line, "objet3d(image, x, y [, taille])  (image : \"img:nom\", un emoji comme \"👹\", ou https://…)");
+                double size = a.size() > 3 ? Engine.num(a.get(3), line) : 1;
+                return eng.creerObjet3d(a.get(0), Engine.num(a.get(1), line), Engine.num(a.get(2), line), size, line);
+            }
+            case "objets3d" -> {
+                return eng.objets3dListe();
+            }
+            case "distance3d" -> {
+                need(name, a, 2, line, "distance3d(a, b)  (objets 3D, joueurs en 3D, ou [x, y])");
+                double[] p = eng.pos3d(a.get(0), line), q = eng.pos3d(a.get(1), line);
+                if (p == null || q == null) return null;
+                return Math.hypot(p[0] - q[0], p[1] - q[1]);
+            }
+            case "ligne_de_vue" -> {
+                need(name, a, 2, line, "ligne_de_vue(a, b)  : vrai si aucun mur entre les deux");
+                double[] p = eng.pos3d(a.get(0), line), q = eng.pos3d(a.get(1), line);
+                if (p == null || q == null) return false;
+                return eng.monde3d().ligneDeVue(p[0], p[1], q[0], q[1]);
+            }
+            case "mur3d_en" -> {
+                need(name, a, 2, line, "mur3d_en(x, y)  : le caractère de la carte 3D (\".\" : vide)");
+                return String.valueOf(eng.monde3d().caseEn((int) Math.floor(Engine.num(a.get(0), line)), (int) Math.floor(Engine.num(a.get(1), line))));
             }
             case "existe_media" -> {
                 need(name, a, 1, line, "existe_media(\"img:nom\") ou existe_media(\"son:nom\")");

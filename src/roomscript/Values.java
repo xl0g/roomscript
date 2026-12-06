@@ -22,6 +22,9 @@ final class Values {
     /** Une image dessinée par le client sur une case (sprite(…)), par son id. */
     record Sprite(int id) {}
 
+    /** Un objet du monde 3D (objet3d(…)), par son id. */
+    record Obj3d(int id) {}
+
     /**
      * Un dictionnaire : des valeurs rangées sous un nom ({pv: 10, nom: "Rex"}). Les clés gardent leur écriture mais se
      * retrouvent sans tenir compte des majuscules ni des accents (d.PV = d["pv"]). Mettre rien sous une clé l'enlève.

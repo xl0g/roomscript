@@ -61,6 +61,11 @@ eclaboussures) · `meteo "neige"` / `meteo rien` · `banniere "LA NUIT TOMBE", 3
 `classement("score", 10)`.
 `d = {pv: 10, nom: "Rex"}` · `d.pv -= 1` · `d["nom"]` · `cles(d)` `valeurs(d)` `copie(d)` · `"pv" dans d`.
 
+## 3D
+`monde3d {carte: […], murs: {"#": "pierre:#777"}, sol, plafond}` · `vue3d j, vrai, x, y` / `vue3d j, faux` ·
+`o = objet3d("👻", x, y)` · `deplacer3d o, x, y, 0.3` · `quand tire` (cible, distance_tir) · `j.x3d` `j.y3d` ·
+`distance3d(a, b)` · `ligne_de_vue(a, b)` · `mur3d_en(x, y)` · `mur3d x, y, "."`. Exemple : `examples/crypte.rs`.
+
 ## Looks et costumes
 `j.look` (aussi pour un bot) · `creer_bot("Clone", j.look, case)` · `costume j, "hd-180-1361.ch-215-1218"` ou
 `costume j, autre.look` · `costume j, rien` (son vrai look). Jamais enregistré sur le compte.

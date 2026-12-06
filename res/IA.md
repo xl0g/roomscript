@@ -133,6 +133,20 @@ Propriétés : `s.x s.y s.case` (lecture), `s.image`, `s.taille` (0,2 à 4), `s.
 + variables libres (`s.pv`). `barre s, …`, `etiquette s, …`, `projectile s, cible` marchent. Un sprite non cliquable
 laisse passer le clic : c'est alors `quand clique case` qui part. Ils disparaissent quand le script s'arrête.
 
+### La 3D (raycasting, comme les jeux de tir des années 90)
+`monde3d {carte: ["#####", "#...#", "#####"], murs: {"#": "pierre:#7a7a86", "P": "porte:#7a4a22"}, sol: "#3b3428", plafond: "#14141f"}`
+définit le niveau (64 × 64 au plus ; `.` = vide, tout autre caractère = mur). Murs : motifs dessinés par le client
+`"brique:#couleur"`, `"pierre:…"`, `"bois:…"`, `"metal:…"`, `"porte:…"`, `"uni:…"`, ou une image `"img:nom"`.
+`vue3d j, vrai, x, y [, angle]` fait entrer un joueur dans la vue 3D (`vue3d j, faux` l'en sort) ; il se déplace au
+clavier (ZQSD/WASD/flèches) et vise à la souris ; le serveur vérifie chaque position (murs, vitesse).
+`o = objet3d("👻", x, y [, taille])` (ou une image) : un objet/ennemi ; `deplacer3d o, x, y [, secondes]` (glisse),
+`o.image`, `o.taille`, `o.hauteur`, `o.visible` + variables libres ; `supprimer o` ; `objets3d()`.
+`quand tire` … `fin` : un joueur tire (clic ou Espace) ; `cible` = l'objet 3D ou le joueur touché (rien si raté),
+`distance_tir` ; la visée est calculée par le serveur (ligne de vue comprise).
+`j.en3d`, `j.x3d`, `j.y3d`, `j.angle3d` · `distance3d(a, b)` · `ligne_de_vue(a, b)` (objets, joueurs ou [x, y]) ·
+`mur3d_en(x, y)` → le caractère · `mur3d x, y, "."` (ouvrir une porte) · `deplacer3d j, x, y` (téléporter un joueur).
+Les coordonnées : x vers la droite de la carte, y vers le bas, le centre d'une case vide = x + 0,5.
+
 ### Looks, clones, costumes
 `j.look` : le look d'un joueur (ou d'un bot). `creer_bot("Clone de {j.nom}", j.look, case)` : un bot habillé comme lui
 (clones, statues de gagnants, sosies). `costume j, "hd-180-1361.ch-215-1218.lg-275-110"` (ou `costume j, autre.look`) :

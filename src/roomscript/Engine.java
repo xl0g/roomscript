@@ -40,6 +40,7 @@ import roomscript.Values.Npc;
 import roomscript.Values.Dict;
 import roomscript.Values.Player;
 import roomscript.Values.Sprite;
+import roomscript.Values.Obj3d;
 import roomscript.Values.Tile;
 import roomscript.Values.Zone;
 
@@ -754,6 +755,14 @@ final class Engine {
                     case "costume" -> {
                         return costumes.get(p.id());
                     }
+                    case "en3d" -> {
+                        return m3.pos.containsKey(p.id());
+                    }
+                    case "x3d", "y3d", "angle3d" -> {
+                        double[] q = m3.pos.get(p.id());
+                        if (q == null) return null;
+                        return name.equals("x3d") ? q[0] : name.equals("y3d") ? q[1] : q[2];
+                    }
                     case "id" -> {
                         return (double) p.id();
                     }
@@ -867,6 +876,9 @@ final class Engine {
             case Sprite sp -> {
                 return spriteProp(sp, name);
             }
+            case Obj3d o -> {
+                return obj3dProp(o, name);
+            }
             case String s -> {
                 if (name.equals("longueur") || name.equals("taille")) return (double) s.length();
                 throw new ScriptError(line, "un texte n'a que .longueur");
@@ -885,8 +897,12 @@ final class Engine {
             setSpriteProp(sp, name, value, line);
             return;
         }
+        if (obj instanceof Obj3d o) {
+            setObj3dProp(o, name, value, line);
+            return;
+        }
         if (obj instanceof Player p) {
-            if (Set.of("nom", "id", "x", "y", "case", "present", "la", "look", "costume").contains(name))
+            if (Set.of("nom", "id", "x", "y", "case", "present", "la", "look", "costume", "en3d", "x3d", "y3d", "angle3d").contains(name))
                 throw new ScriptError(line, "« " + name + " » d'un joueur ne se change pas (tp pour le déplacer, costume pour l'habiller)");
             playerVars.computeIfAbsent(p.id(), k -> new ConcurrentHashMap<>()).put(name, value == null ? NIL : value);
             return;
@@ -975,6 +991,14 @@ final class Engine {
         }
         if (UI_COMMANDS.contains(cmd.name())) {
             uiCommand(cmd.name(), a, c, line);
+            return;
+        }
+        if (cmd.name().equals("supprimer") && !a.isEmpty() && a.get(0) instanceof Obj3d o3) {
+            m3.supprime(o3.id());
+            return;
+        }
+        if (Set.of("monde3d", "vue3d", "deplacer3d", "mur3d").contains(cmd.name())) {
+            commande3d(cmd.name(), a, c, line);
             return;
         }
         if ((cmd.name().equals("deplacer") || cmd.name().equals("supprimer")) && !a.isEmpty() && allSprites(a.get(0))) {
@@ -1091,6 +1115,10 @@ final class Engine {
                         removeSprite(sp.id());
                         continue;
                     }
+                    if (o instanceof Obj3d o3) {
+                        m3.supprime(o3.id());
+                        continue;
+                    }
                     if (o instanceof Furni f) {
                         UserItem it = placed.remove(f.id());
                         if (it == null) throw new ScriptError(line, "supprimer : seuls les furnis posés par le script (poser) se suppriment");
@@ -1201,6 +1229,299 @@ final class Engine {
         }
     }
 
+
+    // --- la 3D : un niveau en grille, des objets, des joueurs qui s'y déplacent ---------------------
+    final Monde3D m3 = new Monde3D(this);
+    private volatile boolean m3Diffusion;
+    static final Set<String> MOTIFS = Set.of("brique", "pierre", "bois", "metal", "porte", "uni");
+
+    Monde3D monde3d() {
+        return m3;
+    }
+
+    private static char[][] lireCarte(Object v, int line) {
+        if (!(v instanceof List<?> l)) throw new ScriptError(line, "monde3d : « carte » doit être une liste de lignes (ex. [\"#####\", \"#...#\", \"#####\"])");
+        List<Object> rows = snapshot(l);
+        if (rows.isEmpty() || rows.size() > Monde3D.MAX_COTE) throw new ScriptError(line, "monde3d : de 1 à " + Monde3D.MAX_COTE + " lignes");
+        int w = 0;
+        for (Object r : rows) w = Math.max(w, text(r).length());
+        if (w > Monde3D.MAX_COTE) throw new ScriptError(line, "monde3d : " + Monde3D.MAX_COTE + " colonnes au plus");
+        char[][] c = new char[rows.size()][w];
+        for (int y = 0; y < rows.size(); y++) {
+            String r = text(rows.get(y));
+            for (int x = 0; x < w; x++) {
+                char ch = x < r.length() ? r.charAt(x) : '#';
+                if (ch < 32 || ch > 126 || ch == '"' || ch == '\\') throw new ScriptError(line, "monde3d : caractère « " + ch + " » interdit dans la carte (ligne " + (y + 1) + ")");
+                c[y][x] = ch;
+            }
+        }
+        return c;
+    }
+
+    /** Une texture de mur : une image (bibliothèque, adresse), ou un motif dessiné par le client (« brique:#8b3a2b »). */
+    private com.google.gson.JsonElement texture(Object v, int line) {
+        JsonObject img = mediaRef("img", v, line);
+        if (img != null) return img;
+        String s = text(v).trim().toLowerCase(Locale.ROOT);
+        String motif = "uni", col = s;
+        int k = s.indexOf(':');
+        if (k > 0) {
+            motif = Lexer.fold(s.substring(0, k));
+            col = s.substring(k + 1);
+        }
+        if (!MOTIFS.contains(motif)) throw new ScriptError(line, "monde3d : motif « " + motif + " » inconnu (" + String.join(", ", new java.util.TreeSet<>(MOTIFS)) + ")");
+        String c = color(col);
+        if (c == null) throw new ScriptError(line, "monde3d : couleur « " + col + " » invalide (ex. \"brique:#8b3a2b\")");
+        JsonObject o = new JsonObject();
+        o.addProperty("p", motif);
+        o.addProperty("c", c);
+        return o;
+    }
+
+    private double[] centreLibre() {
+        char[][] c = m3.cases;
+        if (c == null) return null;
+        for (int y = 0; y < c.length; y++)
+            for (int x = 0; x < c[y].length; x++)
+                if (c[y][x] == '.' || c[y][x] == ' ') return new double[] {x + 0.5, y + 0.5};
+        return null;
+    }
+
+    private void commande3d(String name, List<Object> a, Ctx c, int line) {
+        switch (name) {
+            case "monde3d" -> {
+                if (a.isEmpty() || !(a.get(0) instanceof Dict d))
+                    throw new ScriptError(line, "monde3d {carte: [\"#####\", \"#...#\"], murs: {\"#\": \"brique:#8b3a2b\"}, sol: \"#3a3a3a\", plafond: \"#1b1b2a\"}");
+                char[][] cases = lireCarte(d.get("carte"), line);
+                JsonObject murs = new JsonObject();
+                if (d.get("murs") instanceof Dict md) {
+                    for (Object[] en : md.entries()) {
+                        String k = (String) en[0];
+                        if (k.length() != 1) throw new ScriptError(line, "monde3d : les clés de « murs » sont des caractères seuls (\"#\", \"1\"…)");
+                        murs.add(k, texture(en[1], line));
+                    }
+                }
+                JsonObject o = new JsonObject();
+                o.addProperty("t", "w3d");
+                o.addProperty("room", roomId);
+                o.add("murs", murs);
+                String sol = color(d.get("sol")), plafond = color(d.get("plafond"));
+                o.addProperty("sol", sol == null ? "#3a3a3a" : sol);
+                o.addProperty("plafond", plafond == null ? "#1b1b2a" : plafond);
+                m3.cases = cases;
+                m3.monde = o;
+                if (room == null) return;
+                String msg = m3.carteMsg().toString();
+                for (User u : room.getCurrentUsers().values()) plugin.sendRaw(u, msg);
+                if (!m3Diffusion) {
+                    m3Diffusion = true;
+                    timers.add(plugin.scheduler().scheduleAtFixedRate(() -> {
+                        if (running) m3.diffuserPositions();
+                    }, 100, 100, TimeUnit.MILLISECONDS));
+                }
+            }
+            case "vue3d" -> {
+                List<Object> ts = targets(a, 1, c, name, line, room != null);
+                if (a.isEmpty()) throw new ScriptError(line, "vue3d j, vrai [, x, y [, angle]]  ou  vue3d j, faux");
+                boolean on = truthy(a.get(0));
+                if (on && m3.cases == null) throw new ScriptError(line, "vue3d : il faut d'abord un monde3d {carte: …}");
+                double[] p = null;
+                double ang = 0;
+                if (on) {
+                    if (a.size() >= 3) p = new double[] {num(a.get(1), line), num(a.get(2), line)};
+                    else p = centreLibre();
+                    if (a.size() >= 4) ang = num(a.get(3), line);
+                    if (p == null || !m3.libre(p[0], p[1])) throw new ScriptError(line, "vue3d : la position de départ doit être une case vide de la carte");
+                }
+                for (Object t : ts) {
+                    if (!(t instanceof Player pl)) continue;
+                    if (!on) {
+                        m3.oublier(pl.id());
+                    } else {
+                        m3.pos.put(pl.id(), new double[] {p[0], p[1], ang, System.currentTimeMillis()});
+                    }
+                    if (room == null) continue;
+                    User u = room.getUser(pl.id());
+                    if (u == null) continue;
+                    if (on) m3.envoyerTout(u);
+                    JsonObject o = new JsonObject();
+                    o.addProperty("t", "v3d");
+                    o.addProperty("room", roomId);
+                    o.addProperty("on", on);
+                    if (on) {
+                        o.addProperty("x", p[0]);
+                        o.addProperty("y", p[1]);
+                        o.addProperty("a", ang);
+                    }
+                    plugin.sendRaw(u, o.toString());
+                }
+            }
+            case "deplacer3d" -> {
+                if (a.size() < 3) throw new ScriptError(line, "deplacer3d objet ou joueur, x, y [, secondes]");
+                double x = num(a.get(1), line), y = num(a.get(2), line);
+                double dur = a.size() > 3 ? clamp(num(a.get(3), line), 0, 30) : 0;
+                for (Object t : flatten(a.get(0))) {
+                    if (t instanceof Obj3d o3) {
+                        Monde3D.Obj o = m3.objets.get(o3.id());
+                        if (o == null) continue;
+                        o.x = x;
+                        o.y = y;
+                        o.dur = dur;
+                        m3.changed(o.id);
+                    } else if (t instanceof Player pl) {
+                        double[] q = m3.pos.get(pl.id());
+                        if (q == null || !m3.libre(x, y)) continue;
+                        q[0] = x;
+                        q[1] = y;
+                        q[3] = System.currentTimeMillis();
+                        if (room != null) {
+                            User u = room.getUser(pl.id());
+                            if (u != null) m3.corriger(u, x, y);
+                        }
+                    }
+                }
+            }
+            case "mur3d" -> {
+                if (a.size() < 3) throw new ScriptError(line, "mur3d x, y, \"c\"  (\".\" : ouvrir une porte)");
+                char[][] cs = m3.cases;
+                if (cs == null) throw new ScriptError(line, "mur3d : il n'y a pas de monde3d");
+                int x = (int) num(a.get(0), line), y = (int) num(a.get(1), line);
+                String ch = text(a.get(2));
+                if (ch.length() != 1 || ch.charAt(0) < 32 || ch.charAt(0) > 126 || ch.equals("\"") || ch.equals("\\"))
+                    throw new ScriptError(line, "mur3d : un seul caractère");
+                if (y < 0 || y >= cs.length || x < 0 || x >= cs[y].length) throw new ScriptError(line, "mur3d : (" + x + ", " + y + ") hors de la carte");
+                cs[y][x] = ch.charAt(0);
+                if (room == null) return;
+                JsonObject o = new JsonObject();
+                o.addProperty("t", "m3d");
+                o.addProperty("room", roomId);
+                o.addProperty("x", x);
+                o.addProperty("y", y);
+                o.addProperty("c", ch);
+                String s = o.toString();
+                for (User u : room.getCurrentUsers().values()) plugin.sendRaw(u, s);
+            }
+            default -> throw new ScriptError(line, "commande inconnue " + name);
+        }
+    }
+
+    Obj3d creerObjet3d(Object image, double x, double y, double taille, int line) {
+        if (m3.objets.size() >= Monde3D.MAX_OBJETS) throw new ScriptError(line, "trop d'objets 3D (" + Monde3D.MAX_OBJETS + " au plus)");
+        Monde3D.Obj o = new Monde3D.Obj(NEXT_SPRITE.getAndIncrement());
+        setObj3dImage(o, image, line);
+        o.x = x;
+        o.y = y;
+        o.taille = clamp(taille, 0.2, 4);
+        m3.objets.put(o.id, o);
+        m3.changed(o.id);
+        return new Obj3d(o.id);
+    }
+
+    private void setObj3dImage(Monde3D.Obj o, Object image, int line) {
+        JsonObject ref = mediaRef("img", image, line);
+        String e = ref == null ? clipTo(text(image).trim(), 16) : null;
+        if (ref == null && e.isEmpty()) throw new ScriptError(line, "objet3d : quelle image ? (\"img:nom\", un emoji comme \"👹\", ou https://…)");
+        o.img = ref;
+        o.emoji = e;
+        o.imageValue = image;
+    }
+
+    List<Object> objets3dListe() {
+        List<Integer> ids = new ArrayList<>(m3.objets.keySet());
+        Collections.sort(ids);
+        List<Object> out = newList();
+        for (int id : ids) out.add(new Obj3d(id));
+        return out;
+    }
+
+    /** La position 3D d'un objet, d'un joueur en 3D, ou d'une liste [x, y]. */
+    double[] pos3d(Object v, int line) {
+        if (v instanceof Obj3d o3) {
+            Monde3D.Obj o = m3.objets.get(o3.id());
+            return o == null ? null : new double[] {o.x, o.y};
+        }
+        if (v instanceof Player p) {
+            double[] q = m3.pos.get(p.id());
+            return q == null ? null : new double[] {q[0], q[1]};
+        }
+        if (v instanceof List<?> l && l.size() >= 2) {
+            List<Object> s = snapshot(l);
+            return new double[] {num(s.get(0), line), num(s.get(1), line)};
+        }
+        if (v == null) return null;
+        throw new ScriptError(line, "position 3D : un objet3d, un joueur en 3D ou [x, y], pas " + typeName(v));
+    }
+
+    private Object obj3dProp(Obj3d o3, String name) {
+        Monde3D.Obj o = m3.objets.get(o3.id());
+        if (name.equals("id")) return (double) o3.id();
+        if (name.equals("existe") || name.equals("present") || name.equals("la")) return o != null;
+        if (o != null) {
+            switch (name) {
+                case "x" -> {
+                    return o.x;
+                }
+                case "y" -> {
+                    return o.y;
+                }
+                case "image" -> {
+                    return o.imageValue;
+                }
+                case "taille" -> {
+                    return o.taille;
+                }
+                case "hauteur" -> {
+                    return o.hauteur;
+                }
+                case "visible" -> {
+                    return o.visible;
+                }
+                default -> {}
+            }
+        }
+        Map<String, Object> vars = m3.vars.get(o3.id());
+        Object v = vars == null ? null : vars.get(name);
+        return v == NIL ? null : v;
+    }
+
+    private void setObj3dProp(Obj3d o3, String name, Object value, int line) {
+        if (Set.of("id", "x", "y", "existe", "present", "la").contains(name))
+            throw new ScriptError(line, "« " + name + " » d'un objet 3D ne se change pas (pour le bouger : deplacer3d o, x, y)");
+        Monde3D.Obj o = m3.objets.get(o3.id());
+        if (Set.of("image", "taille", "hauteur", "visible").contains(name)) {
+            if (o == null) throw new ScriptError(line, "cet objet 3D a été supprimé");
+            switch (name) {
+                case "image" -> setObj3dImage(o, value, line);
+                case "taille" -> o.taille = clamp(num(value, line), 0.2, 4);
+                case "hauteur" -> o.hauteur = clamp(num(value, line), -1, 2);
+                default -> o.visible = truthy(value);
+            }
+            o.dur = 0;
+            m3.changed(o.id);
+            return;
+        }
+        m3.vars.computeIfAbsent(o3.id(), k -> new ConcurrentHashMap<>()).put(name, value == null ? NIL : value);
+    }
+
+    /** Un joueur tire (clic ou espace dans la vue 3D). */
+    void onTir(User u) {
+        if (!running) return;
+        Object[] r = m3.tir(u);
+        if (r == null || !hasHandler(Kind.TIRE)) return;
+        Map<String, Object> binds = new HashMap<>();
+        binds.put("cible", r[0]);
+        binds.put("distance_tir", r[1]);
+        fire(Kind.TIRE, u, binds, null);
+    }
+
+    /** Le joueur a quitté la vue 3D lui-même (bouton ou Échap). */
+    void onQuitter3d(User u) {
+        m3.oublier(u.getUserInfo().getId());
+    }
+
+    void envoyer3d(User u) {
+        m3.envoyerTout(u);
+    }
 
     // --- costumes : un autre look pour un joueur, le temps du script, dans cette room seulement ---------------
     /** joueur → le look du costume qu'il porte (jamais écrit sur son compte) */
@@ -1556,6 +1877,7 @@ final class Engine {
 
     void forgetPlayer(int uid) {
         costumes.remove(uid);
+        m3.oublier(uid);
         spriteSent.remove(uid);
         lastTileClick.remove(uid);
         lastSpriteClick.remove(uid);
@@ -2363,6 +2685,7 @@ final class Engine {
             case Tile t -> "(" + t.x() + ", " + t.y() + ")";
             case Zone z -> "zone(" + z.x1() + ", " + z.y1() + ", " + z.x2() + ", " + z.y2() + ")";
             case Sprite sp -> "sprite " + sp.id();
+            case Obj3d o -> "objet3d " + o.id();
             case Dict d -> {
                 StringBuilder sb = new StringBuilder("{");
                 for (Object[] e : d.entries()) {
@@ -2410,6 +2733,7 @@ final class Engine {
             case List<?> l -> "une liste";
             case Dict d -> "un dictionnaire";
             case Sprite sp -> "un sprite";
+            case Obj3d o -> "un objet 3D";
             case Values.Ui u -> "un élément de panneau";
             default -> "une valeur";
         };

@@ -477,6 +477,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             sendOverlay(u, e);
             e.spriteSnapshot(u);
             e.sendCostumes(u);
+            e.envoyer3d(u);
             e.onEnter(u);
         }, 1000, TimeUnit.MILLISECONDS);
     }
@@ -693,6 +694,18 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (a.equals("media")) {
             // un client demande le contenu d'images ou de sons qu'un panneau, un son ou la musique lui montrent
             onMediaRequest(u, room, in);
+            return;
+        }
+        if (a.equals("p3") || a.equals("tir") || a.equals("q3")) {
+            // la vue 3D : position (vérifiée), tir (calculé ici), sortie
+            Engine e = engines.get(room.getId());
+            if (e == null) return;
+            try {
+                if (a.equals("p3")) e.monde3d().position(u, in.get("x").getAsDouble(), in.get("y").getAsDouble(), in.get("an").getAsDouble());
+                else if (a.equals("tir")) e.onTir(u);
+                else e.onQuitter3d(u);
+            } catch (Exception ignored) {
+            }
             return;
         }
         if (a.equals("sprite")) {
