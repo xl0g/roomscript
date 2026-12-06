@@ -99,6 +99,12 @@ Joueur : `.nom .x .y .case .present` + ses variables. Furni : `.x .y .z .rot .ty
 - Bibliothèques : `:script publier nom`, `:script libs`, `importer "nom"`.
 - Construction par script : `poser(...)`, `remplir(zone, "type" [, etat])` (furnis temporaires, 1000 max).
 
+## Monde ouvert et fresque (dans le chat, sans script)
+- `:monde lien` debout tout au bord d'une room, puis pareil au bord de la room voisine : on passe de l'une à l'autre
+  en marchant jusqu'au bord. `:monde` (liste), `:monde retirer` (sur le bord), `:monde retirer tout`.
+- `:fresque creer 64x40` puis double-clic sur un furni : une toile où chacun pose un pixel. `:fresque delai 15`,
+  `:fresque cadre 0.12 0.08 0.12 0.08`, `:fresque annuler Pseudo`, `:fresque effacer`, `:fresque retirer`.
+
 ## Fichiers
 - `src/roomscript/` : le plugin (Java). `res/client/roomscript.js` : l'éditeur et l'affichage dans le jeu.
 - `res/IA.md` : la référence complète, embarquée dans le jar (envoyée par « Copier pour l'IA »).
