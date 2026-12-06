@@ -60,6 +60,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     private final Policy policy = new Policy();
     private final Media media = new Media();
     private final Store store = new Store(() -> Emulator.getDatabase().getDataSource().getConnection());
+    final Monde monde = new Monde(this);
+    final Fresque fresque = new Fresque(this);
 
     Media media() {
         return media;
@@ -171,8 +173,11 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         policy.installPermission();
         media.init();
         store.init();
+        monde.init();
+        fresque.init();
         scheduler.scheduleWithFixedDelay(() -> {
             try {
+                fresque.flush();
                 store.flush(null);
             } catch (Exception e) {
                 LOGGER.error("RoomScript : écriture des données", e);
@@ -200,6 +205,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         for (Engine e : engines.values()) e.stop();
         engines.clear();
         store.flush(null);
+        fresque.flush();
         if (scheduler != null) scheduler.shutdownNow();
         media.shutdown();
     }
@@ -459,6 +465,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         logs.remove(event.room.getId());
         int rid = event.room.getId();
         scheduler.execute(() -> store.forget(rid));
+        scheduler.execute(() -> fresque.oublierRoom(rid));
     }
 
     @EventHandler
@@ -469,6 +476,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             // l'éditeur est resté ouvert : il passe au script de la nouvelle room
             scheduler.schedule(() -> refreshEditor(u, room), 1200, TimeUnit.MILLISECONDS);
         }
+        monde.onEnter(u, room);
+        scheduler.schedule(() -> {
+            if (room.getUser(u.getUserInfo().getId()) != null) fresque.onEnter(u, room);
+        }, 1000, TimeUnit.MILLISECONDS);
         Engine e = engines.get(event.room.getId());
         if (e == null) return;
         // l'avatar n'est pas encore posé dans la room quand l'événement part
@@ -486,6 +497,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     public void onExit(UserExitRoomEvent event) {
         int id = event.user.getUserInfo().getId();
         tagMode.remove(id);
+        monde.onExit(id);
+        fresque.onExit(id);
         for (Engine e : engines.values()) {
             if (e.present.contains(id)) e.onExit(event.user);
             e.forgetPlayer(id);
@@ -498,6 +511,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (event.fromLocation == null || event.toLocation == null) return;
         Room room = event.user.getUserInfo().getCurrentRoom();
         if (room == null) return;
+        monde.onStep(event.user, room, event.fromLocation.x, event.fromLocation.y, event.toLocation.x, event.toLocation.y);
         Engine e = engines.get(room.getId());
         if (e == null) return;
         User u = event.user;
@@ -518,6 +532,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             tagItem(u, room, event.furniture, mode);
             return;
         }
+        if (canEdit(u, room) && fresque.onToggle(u, room, event.furniture)) {
+            event.setCancelled(true);
+            return;
+        }
         // « quand clique » part du clic simple (paquet ClickFurni), pas du double-clic
     }
 
@@ -530,7 +548,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (text == null) return;
         String low = text.trim().toLowerCase();
         if (low.equals(":tag") || low.startsWith(":tag ") || low.equals(":tags") || low.equals(":untag")
-                || low.equals(":script") || low.startsWith(":script ") || low.equals(":coords")) {
+                || low.equals(":script") || low.startsWith(":script ") || low.equals(":coords")
+                || low.equals(":monde") || low.startsWith(":monde ") || low.equals(":fresque") || low.startsWith(":fresque ")) {
             event.setCancelled(true);
             chatCommand(u, room, text.trim());
             return;
@@ -546,7 +565,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         return policy.rankAllows(r == null ? 1 : r.getId(), Policy.PERMISSION);
     }
 
-    private void tell(User u, String msg) {
+    void tell(User u, String msg) {
         if (u.getClient() == null || u.getRoomUnit() == null) return;
         u.getClient().sendResponse(new polaris.messages.outgoing.rooms.users.RoomUserWhisperComposer(
                 new RoomChatMessage(msg, u.getRoomUnit(), RoomChatMessageBubbles.WIRED)));
@@ -569,6 +588,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             return;
         }
         switch (cmd) {
+            case ":monde" -> monde.commande(u, room, arg);
+            case ":fresque" -> fresque.commande(u, room, arg);
             case ":tag" -> setTagMode(u, room, arg);
             case ":untag" -> setTagMode(u, room, "-");
             case ":tags" -> {
@@ -694,6 +715,13 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (a.equals("media")) {
             // un client demande le contenu d'images ou de sons qu'un panneau, un son ou la musique lui montrent
             onMediaRequest(u, room, in);
+            return;
+        }
+        if (a.equals("fq") || a.equals("fqi") || a.equals("fqt")) {
+            try {
+                fresque.onChannel(u, room, a, in);
+            } catch (Exception ignored) {
+            }
             return;
         }
         if (a.equals("q3")) {

@@ -31,6 +31,7 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
   portraits d'avatars cliquables, boutons, jauges, comptes à rebours ; voile sur l'écran (la nuit), flash, secousse,
   grands titres, sons et musique. Les joueurs n'écrivent **ni HTML ni JavaScript** : le script décrit, le client dessine
   avec ses propres composants.
+- **Le monde ouvert et la fresque collective** (sans script, voir plus bas).
 - **Le vrai DOOM sur une télé de la room** : assis sur le canapé, un joueur joue, toute la room regarde la même partie
   (moteur libre Chocolate Doom et niveaux Freedoom, hébergés par l'hôtel : voir `res/doom/README.md`).
 - **L'obscurité et la lumière** : la room plonge dans le noir, percé par les halos des joueurs et des torches.
@@ -57,6 +58,26 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
 
 La référence complète du langage est dans [`res/IA.md`](res/IA.md), le texte même que reçoit l'IA d'un joueur.
 [`LANGAGE.md`](LANGAGE.md) en est le résumé.
+
+## Monde ouvert et fresque (sans script)
+
+Deux outils pour les propriétaires de rooms (ou ceux qui ont les droits, avec la permission RoomScript), sans écrire
+de script :
+
+- **Le monde ouvert** : des rooms collées les unes aux autres. On marche jusqu'au bord d'une room (la dernière case
+  avant le vide) et on arrive dans la room voisine, au même endroit de son bord. Des flèches et un panneau avec le nom
+  de la voisine montrent les sorties. Pour relier : se mettre tout au bord de la room A, taper `:monde lien`, puis
+  faire pareil au bord de la room B (il faut les droits dans les deux ; les deux endroits se correspondent).
+  `:monde` liste les bords reliés, `:monde retirer` (debout sur le bord) ou `:monde retirer tout` les détache.
+  L'entrée dans la voisine suit ses règles habituelles (bannis, room fermée ou pleine). Astuce : masquer les murs des
+  rooms du quartier (réglages de la room) pour qu'elles ressemblent à des rues.
+- **La fresque collective** : un furni (mural ou au sol) devient une toile de pixels. Chacun clique dessus, choisit
+  une couleur et pose un pixel, puis attend avant le suivant. Au survol, on voit qui a posé chaque pixel ; un bouton
+  rejoue toute la fresque en accéléré (timelapse). `:fresque creer 64x40` puis double-clic sur le furni ;
+  `:fresque delai 15` (secondes entre deux pixels) ; `:fresque cadre 0.12 0.08 0.12 0.08` (marges haut, droite, bas,
+  gauche, pour tomber pile sur l'écran du furni) ; `:fresque annuler Pseudo` (retire tous ses pixels) ;
+  `:fresque effacer` ; `:fresque retirer`. Tout est gardé en base (128 × 128 au plus, 4 fresques par room,
+  200 000 pixels par fresque).
 
 ## Permissions
 

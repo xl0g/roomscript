@@ -2136,6 +2136,359 @@
         } else tvHint3.style.display = 'none';
     }
 
+    // --- le monde ouvert : les bords reliés à une room voisine (flèches et panneau), et le passage --------------
+    var MONDE_FL = ['↘', '↙', '↖', '↗'];
+    var monde = null, mondeEls = [], mondeLoop = false, mondeVoile = null;
+
+    function onMonde(d) {
+        mondeEls.forEach(function (m) { m.el.remove(); });
+        mondeEls = [];
+        monde = { room: d.room };
+        (Array.isArray(d.l) ? d.l : []).slice(0, 4).forEach(function (b) {
+            var c = b.c | 0;
+            if (c < 0 || c > 3) return;
+            var cs = (Array.isArray(b.cases) ? b.cases : []).slice(0, 128);
+            cs.forEach(function (t) {
+                var e = el('div', 'position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);color:rgba(255,255,255,.7);'
+                    + 'font:bold 15px Ubuntu,Arial,sans-serif;text-shadow:0 0 4px rgba(0,0,0,.9);display:none', MONDE_FL[c]);
+                document.body.appendChild(e);
+                mondeEls.push({ el: e, x: +t[0], y: +t[1], z: +t[2] || 0, dy: 0 });
+            });
+            var mid = cs[Math.floor(cs.length / 2)];
+            if (!mid) return;
+            var s = el('div', 'position:fixed;z-index:31;pointer-events:none;transform:translate(-50%,-100%);background:rgba(18,22,40,.85);'
+                + 'color:#fff;font:bold 12px Ubuntu,Arial,sans-serif;padding:3px 9px;border-radius:7px;white-space:nowrap;'
+                + 'border:1px solid rgba(255,255,255,.25);box-shadow:0 2px 6px rgba(0,0,0,.4);display:none',
+                MONDE_FL[c] + '  ' + String(b.nom || '').slice(0, 60));
+            document.body.appendChild(s);
+            mondeEls.push({ el: s, x: +mid[0], y: +mid[1], z: +mid[2] || 0, dy: -26 });
+        });
+        if (mondeEls.length && !mondeLoop) { mondeLoop = true; requestAnimationFrame(mondeFrame); }
+    }
+
+    function mondeFrame() {
+        var roomId = currentRoomId();
+        if (!monde || !mondeEls.length || roomId !== monde.room) {
+            mondeEls.forEach(function (m) { m.el.style.display = 'none'; });
+            mondeLoop = false;
+            return;
+        }
+        var geo = null, canvas = null, scale = 1;
+        try {
+            var eng = api.getRoomEngine();
+            geo = eng.getRoomInstanceGeometry(roomId, 1);
+            canvas = eng.getRoomInstanceRenderingCanvas(roomId, 1);
+            if (canvas) scale = typeof eng.getCanvasTransformScale === 'function' ? eng.getCanvasTransformScale(canvas) : (canvas.scale || 1);
+        } catch (e) { geo = null; }
+        var abs = Math.abs(scale) || 1;
+        mondeEls.forEach(function (m) {
+            var pt = null;
+            if (geo && canvas) { try { pt = tileToScreen(geo, canvas, scale, m.x, m.y, m.z); } catch (e) { pt = null; } }
+            if (!pt) { m.el.style.display = 'none'; return; }
+            m.el.style.display = 'block';
+            m.el.style.left = Math.round(pt.x) + 'px';
+            m.el.style.top = Math.round(pt.y + (m.dy || 0) * abs) + 'px';
+        });
+        requestAnimationFrame(mondeFrame);
+    }
+
+    // on part vers la room voisine : un fondu avec son nom, jusqu'à ce que la nouvelle room soit là
+    function mondeGo(d) {
+        if (!mondeVoile) {
+            mondeVoile = el('div', 'position:fixed;inset:0;z-index:520;pointer-events:none;display:flex;align-items:center;justify-content:center;'
+                + 'background:radial-gradient(circle,rgba(14,18,36,.8),rgba(4,5,12,.97));opacity:0;transition:opacity .22s ease;'
+                + 'color:#fff;font:bold 26px Ubuntu,Arial,sans-serif;text-shadow:0 2px 10px #000;letter-spacing:.5px');
+            document.body.appendChild(mondeVoile);
+        }
+        var c = d.c | 0;
+        mondeVoile.textContent = (MONDE_FL[c] || '') + '  ' + String(d.nom || '').slice(0, 60);
+        void mondeVoile.offsetWidth;
+        mondeVoile.style.opacity = '1';
+        var depart = currentRoomId(), t0 = performance.now(), vu = 0;
+        var tick = setInterval(function () {
+            var r = currentRoomId(), now = performance.now();
+            if (r && r !== depart && !vu) vu = now;
+            if ((vu && now - vu > 450) || now - t0 > 6000) {
+                clearInterval(tick);
+                mondeVoile.style.opacity = '0';
+            }
+        }, 60);
+    }
+
+    // --- la fresque collective : un furni de la room devient une toile de pixels --------------------------
+    var fqRoom = 0, fqs = {}, fqPal = [], fqLoop = false, fqEd = null, fqSel = 5;
+
+    function onFresque(d) {
+        if (d.t === 'fqs') {
+            Object.keys(fqs).forEach(function (id) { fqs[id].box.remove(); });
+            fqs = {};
+            fqRoom = d.room;
+            fqPal = (Array.isArray(d.pal) ? d.pal : []).slice(0, 16).map(function (c) { return /^#[0-9a-fA-F]{6}$/.test(c) ? c : '#ffffff'; });
+            while (fqPal.length < 16) fqPal.push('#ffffff');
+            (Array.isArray(d.l) ? d.l : []).slice(0, 4).forEach(function (f) {
+                if (!/^(10|20):\d+$/.test(String(f.k))) return;
+                var w = Math.max(4, Math.min(128, f.w | 0)), h = Math.max(4, Math.min(128, f.h | 0));
+                var m = Array.isArray(f.m) && f.m.length === 4 ? f.m.map(function (v) { return Math.max(0, Math.min(0.45, +v || 0)); }) : [0.05, 0.05, 0.05, 0.05];
+                var o = { id: f.id | 0, k: String(f.k), w: w, h: h, m: m, p: f.p === 'g' || f.p === 'd' ? f.p : '', d: Math.max(0, f.d | 0),
+                    px: new Uint8Array(w * h), attente: 0 };
+                var s = String(f.px || '');
+                for (var i = 0; i < w * h; i++) o.px[i] = parseInt(s.charAt(i), 16) || 0;
+                o.box = el('div', 'position:fixed;z-index:32;pointer-events:none;transform-origin:0 0;display:none');
+                o.cv = el('canvas', 'position:absolute;image-rendering:pixelated;pointer-events:auto;cursor:pointer;box-shadow:0 0 5px rgba(0,0,0,.35)');
+                o.cv.width = w;
+                o.cv.height = h;
+                o.cv.title = '🎨 Fresque collective : clique pour peindre';
+                o.cv.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+                o.cv.addEventListener('click', function (e) { e.stopPropagation(); fqOuvrir(o); });
+                o.box.appendChild(o.cv);
+                document.body.appendChild(o.box);
+                fqDessiner(o);
+                var vieux = fqEd && fqEd.o.id === o.id ? fqEd : null;
+                fqs[o.id] = o;
+                if (vieux) { vieux.o = o; fqEdDessiner(); }
+            });
+            if (fqEd && !fqs[fqEd.o.id]) fqFermer();
+            if (Object.keys(fqs).length && !fqLoop) { fqLoop = true; requestAnimationFrame(fqFrame); }
+            return;
+        }
+        var o = fqs[d.id];
+        if (!o || d.room !== fqRoom) return;
+        if (d.t === 'fqp') {
+            var x = d.x | 0, y = d.y | 0, c = d.c & 15;
+            if (x < 0 || y < 0 || x >= o.w || y >= o.h) return;
+            o.px[y * o.w + x] = c;
+            var g = o.cv.getContext('2d');
+            g.fillStyle = fqPal[c];
+            g.fillRect(x, y, 1, 1);
+            if (fqEd && fqEd.o === o && !fqEd.tl) fqEdDessiner();
+        } else if (d.t === 'fqw') {
+            o.attente = performance.now() + Math.max(0, +d.w || 0) * 1000;
+            if (fqEd && fqEd.o === o) fqEdStatut();
+        } else if (d.t === 'fqi') {
+            if (fqEd && fqEd.o === o && fqEd.hx === d.x && fqEd.hy === d.y) {
+                fqEd.qui = String(d.n || '');
+                fqEdInfo();
+            }
+        } else if (d.t === 'fqt') {
+            if (!fqEd || fqEd.o !== o || !fqEd.tlRecu) return;
+            var n = Math.max(1, Math.min(400, d.n | 0)), i = d.i | 0;
+            if (i < 0 || i >= n || typeof d.d !== 'string' || !/^[0-9a-f]*$/.test(d.d)) return;
+            fqEd.tlRecu[i] = d.d;
+            fqEd.tlN = n;
+            var tous = true;
+            for (var k = 0; k < n; k++) if (typeof fqEd.tlRecu[k] !== 'string') { tous = false; break; }
+            if (tous) fqTimelapse(fqEd.tlRecu.join(''));
+        }
+    }
+
+    function fqDessiner(o) {
+        var g = o.cv.getContext('2d'), img = g.createImageData(o.w, o.h);
+        var rgb = fqPal.map(function (c) { return [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; });
+        for (var i = 0; i < o.w * o.h; i++) {
+            var q = rgb[o.px[i]] || rgb[0];
+            img.data[i * 4] = q[0]; img.data[i * 4 + 1] = q[1]; img.data[i * 4 + 2] = q[2]; img.data[i * 4 + 3] = 255;
+        }
+        g.putImageData(img, 0, 0);
+    }
+
+    // la toile suit le furni (zoom, déplacement de la vue) ; sur un mur, elle penche comme le mur
+    function fqFrame() {
+        var roomId = currentRoomId(), ids = Object.keys(fqs);
+        if (!ids.length || roomId !== fqRoom) {
+            ids.forEach(function (id) { fqs[id].box.remove(); });
+            if (roomId !== fqRoom) { fqs = {}; fqFermer(); }
+            fqLoop = false;
+            return;
+        }
+        ids.forEach(function (id) {
+            var o = fqs[id], p = o.k.split(':'), r = null;
+            try { r = api.getRoomEngine().getRoomObjectBoundingRectangle(roomId, +p[1], +p[0], 1); } catch (e) { r = null; }
+            if (!r || !(r.width > 6) || !(r.height > 6)) { o.box.style.display = 'none'; return; }
+            var sk = o.p === 'g' ? -1 : o.p === 'd' ? 1 : 0;
+            var hFull = Math.max(6, r.height - (sk ? r.width / 2 : 0));
+            var top = sk < 0 ? r.y + r.width / 2 : r.y;
+            o.box.style.display = 'block';
+            o.box.style.left = Math.round(r.x) + 'px';
+            o.box.style.top = Math.round(top) + 'px';
+            o.box.style.width = Math.round(r.width) + 'px';
+            o.box.style.height = Math.round(hFull) + 'px';
+            o.box.style.transform = sk ? 'skewY(' + (sk * 26.565) + 'deg)' : 'none';
+            var m = o.m;
+            o.cv.style.left = (m[3] * 100) + '%';
+            o.cv.style.top = (m[0] * 100) + '%';
+            o.cv.style.width = ((1 - m[1] - m[3]) * 100) + '%';
+            o.cv.style.height = ((1 - m[0] - m[2]) * 100) + '%';
+        });
+        requestAnimationFrame(fqFrame);
+    }
+
+    // --- l'atelier : la fresque en grand, la palette, le délai, qui a posé quoi, le timelapse ------------------
+    function fqOuvrir(o) {
+        fqFermer();
+        injectStyles();
+        var sc = Math.max(3, Math.floor(Math.min(680 / o.w, 400 / o.h)));
+        var box = el('div', 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:470;background:#1c2030;'
+            + 'border:2px solid rgba(255,255,255,.18);border-radius:12px;padding:10px 14px 12px;color:#fff;font:13px Ubuntu,Arial,sans-serif;'
+            + 'box-shadow:0 12px 40px rgba(0,0,0,.6);user-select:none');
+        var head = el('div', 'display:flex;align-items:center;gap:10px;margin-bottom:8px;cursor:move');
+        head.appendChild(el('div', 'font-weight:bold;font-size:15px;flex:1', '🎨 Fresque collective'));
+        var x = button('✖', 'habbo-btn-secondary', fqFermer);
+        head.appendChild(x);
+        var cv = el('canvas', 'display:block;image-rendering:pixelated;cursor:crosshair;border-radius:4px;background:#fff');
+        cv.width = o.w * sc;
+        cv.height = o.h * sc;
+        var bas = el('div', 'display:flex;align-items:center;gap:10px;margin-top:8px;min-height:20px');
+        var info = el('div', 'flex:1;color:#c9cde0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis', ' ');
+        var statut = el('div', 'font-weight:bold;white-space:nowrap');
+        bas.append(info, statut);
+        var pal = el('div', 'display:flex;gap:5px;margin-top:8px;align-items:center;flex-wrap:wrap');
+        var sw = [];
+        fqPal.forEach(function (c, i) {
+            var b = el('div', 'width:24px;height:24px;border-radius:6px;cursor:pointer;background:' + c + ';box-sizing:border-box');
+            b.addEventListener('click', function () { fqSel = i; majPal(); });
+            sw.push(b);
+            pal.appendChild(b);
+        });
+        var tl = button('▶ Timelapse', 'habbo-btn-secondary', function () {
+            if (fqEd.tl || fqEd.tlRecu) return;
+            fqEd.tlRecu = [];
+            info.textContent = 'chargement du timelapse…';
+            send({ a: 'fqt', id: o.id });
+        });
+        tl.style.marginLeft = 'auto';
+        pal.appendChild(tl);
+        function majPal() {
+            sw.forEach(function (b, i) { b.style.border = i === fqSel ? '3px solid #fff' : '1px solid rgba(255,255,255,.3)'; b.style.transform = i === fqSel ? 'scale(1.12)' : 'none'; });
+        }
+        box.append(head, cv, bas, pal);
+        document.body.appendChild(box);
+        fqEd = { o: o, box: box, cv: cv, sc: sc, info: info, statut: statut, hx: -1, hy: -1, qui: '', tl: null, tlRecu: null };
+        majPal();
+        ['keydown', 'keyup', 'keypress'].forEach(function (t) { box.addEventListener(t, function (e) { e.stopPropagation(); }); });
+        box.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+        // déplacer l'atelier en tirant son titre
+        head.addEventListener('mousedown', function (e) {
+            if (e.target !== head && e.target.parentNode !== head || e.target === x) return;
+            var r = box.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
+            var mv = function (ev) { box.style.transform = 'none'; box.style.left = (ev.clientX - ox) + 'px'; box.style.top = (ev.clientY - oy) + 'px'; };
+            var up = function () { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
+            window.addEventListener('mousemove', mv);
+            window.addEventListener('mouseup', up);
+        });
+        cv.addEventListener('mousemove', function (e) {
+            var r = cv.getBoundingClientRect();
+            var px = Math.floor((e.clientX - r.left) / r.width * o.w), py = Math.floor((e.clientY - r.top) / r.height * o.h);
+            if (px === fqEd.hx && py === fqEd.hy) return;
+            fqEd.hx = px; fqEd.hy = py; fqEd.qui = null;
+            fqEdDessiner();
+            fqEdInfo();
+            clearTimeout(fqEd.qt);
+            fqEd.qt = setTimeout(function () {
+                if (fqEd && fqEd.hx === px && fqEd.hy === py && px >= 0 && py >= 0 && px < o.w && py < o.h) send({ a: 'fqi', id: o.id, x: px, y: py });
+            }, 350);
+        });
+        cv.addEventListener('mouseleave', function () { if (!fqEd) return; fqEd.hx = fqEd.hy = -1; fqEdDessiner(); fqEdInfo(); });
+        cv.addEventListener('click', function () {
+            var e = fqEd;
+            if (!e || e.tl || e.hx < 0 || e.hy < 0 || e.hx >= o.w || e.hy >= o.h) return;
+            if (e.o.attente > performance.now()) {
+                e.statut.style.color = '#ff8a8a';
+                setTimeout(function () { if (fqEd) fqEd.statut.style.color = ''; }, 400);
+                return;
+            }
+            e.o.attente = performance.now() + 1500;
+            send({ a: 'fq', id: o.id, x: e.hx, y: e.hy, c: fqSel });
+            kit('ramasser', 0.25);
+        });
+        fqEd.tick = setInterval(fqEdStatut, 250);
+        fqEdDessiner();
+        fqEdInfo();
+        fqEdStatut();
+    }
+
+    function fqFermer() {
+        if (!fqEd) return;
+        clearInterval(fqEd.tick);
+        clearTimeout(fqEd.qt);
+        if (fqEd.tlTimer) clearInterval(fqEd.tlTimer);
+        fqEd.box.remove();
+        fqEd = null;
+    }
+
+    function fqEdDessiner(src) {
+        var e = fqEd;
+        if (!e) return;
+        var g = e.cv.getContext('2d'), o = e.o, sc = e.sc;
+        g.imageSmoothingEnabled = false;
+        g.drawImage(src || o.cv, 0, 0, o.w * sc, o.h * sc);
+        if (sc >= 8) {
+            g.strokeStyle = 'rgba(0,0,0,.07)';
+            g.lineWidth = 1;
+            g.beginPath();
+            for (var i = 1; i < o.w; i++) { g.moveTo(i * sc + 0.5, 0); g.lineTo(i * sc + 0.5, o.h * sc); }
+            for (var j = 1; j < o.h; j++) { g.moveTo(0, j * sc + 0.5); g.lineTo(o.w * sc, j * sc + 0.5); }
+            g.stroke();
+        }
+        if (!src && e.hx >= 0 && e.hy >= 0 && e.hx < o.w && e.hy < o.h) {
+            g.fillStyle = fqPal[fqSel];
+            g.globalAlpha = 0.65;
+            g.fillRect(e.hx * sc, e.hy * sc, sc, sc);
+            g.globalAlpha = 1;
+            g.strokeStyle = '#000';
+            g.lineWidth = 2;
+            g.strokeRect(e.hx * sc + 1, e.hy * sc + 1, sc - 2, sc - 2);
+        }
+    }
+
+    function fqEdInfo() {
+        var e = fqEd;
+        if (!e || e.tl) return;
+        if (e.hx < 0 || e.hy < 0 || e.hx >= e.o.w || e.hy >= e.o.h) { e.info.textContent = e.o.w + ' × ' + e.o.h + ' pixels · survole un pixel pour voir qui l’a posé'; return; }
+        e.info.textContent = '(' + e.hx + ', ' + e.hy + ')' + (e.qui === null ? '' : e.qui ? '  ·  posé par ' + e.qui : '  ·  vierge');
+    }
+
+    function fqEdStatut() {
+        var e = fqEd;
+        if (!e) return;
+        if (e.tl) { e.statut.textContent = '▶ timelapse'; return; }
+        var reste = Math.ceil((e.o.attente - performance.now()) / 1000);
+        e.statut.textContent = reste > 0 ? '⏳ prochain pixel dans ' + reste + ' s' : '✏ à toi ! clique sur la toile';
+    }
+
+    // le timelapse : la fresque se reconstruit pixel après pixel, en 4 à 15 secondes
+    function fqTimelapse(log) {
+        var e = fqEd;
+        if (!e) return;
+        e.tlRecu = null;
+        var o = e.o, n = Math.floor(log.length / 5);
+        if (!n) { e.info.textContent = 'rien à rejouer : la toile est vierge'; return; }
+        var buf = el('canvas');
+        buf.width = o.w;
+        buf.height = o.h;
+        var g = buf.getContext('2d');
+        g.fillStyle = fqPal[0];
+        g.fillRect(0, 0, o.w, o.h);
+        var duree = Math.max(4000, Math.min(15000, n * 25)), t0 = performance.now(), fait = 0;
+        e.tl = true;
+        e.info.textContent = n + ' pixels posés';
+        e.tlTimer = setInterval(function () {
+            if (fqEd !== e) return;
+            var but = Math.min(n, Math.ceil((performance.now() - t0) / duree * n));
+            for (; fait < but; fait++) {
+                var p = fait * 5, x = parseInt(log.substr(p, 2), 16), y = parseInt(log.substr(p + 2, 2), 16), c = parseInt(log.charAt(p + 4), 16);
+                g.fillStyle = fqPal[c] || fqPal[0];
+                g.fillRect(x, y, 1, 1);
+            }
+            fqEdDessiner(buf);
+            fqEdStatut();
+            if (fait >= n) {
+                clearInterval(e.tlTimer);
+                e.tlTimer = null;
+                setTimeout(function () { if (fqEd === e) { e.tl = null; fqEdDessiner(); fqEdInfo(); fqEdStatut(); } }, 1500);
+            }
+        }, 33);
+    }
+
     // --- obscurité : un voile noir percé par les lumières (joueurs, torches, cases…) -------------------
     var dark = null, darkLights = [], dCanvas = null, dCtx = null, dLooping = false;
 
@@ -2284,6 +2637,18 @@
         }
         if (data.t === 'spr') {
             onSpr(data);
+            return;
+        }
+        if (data.t === 'monde') {
+            onMonde(data);
+            return;
+        }
+        if (data.t === 'mondego') {
+            mondeGo(data);
+            return;
+        }
+        if (data.t === 'fqs' || data.t === 'fqp' || data.t === 'fqw' || data.t === 'fqi' || data.t === 'fqt') {
+            onFresque(data);
             return;
         }
         if (data.t === 'doom' || data.t === 'dmc') {
