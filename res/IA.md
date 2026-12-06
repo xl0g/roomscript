@@ -135,31 +135,14 @@ Propriétés : `s.x s.y s.case` (lecture), `s.image`, `s.taille` (0,2 à 4), `s.
 + variables libres (`s.pv`). `barre s, …`, `etiquette s, …`, `projectile s, cible` marchent. Un sprite non cliquable
 laisse passer le clic : c'est alors `quand clique case` qui part. Ils disparaissent quand le script s'arrête.
 
-### La 3D (raycasting, comme les jeux de tir des années 90)
-`monde3d {carte: ["#####", "#...#", "#####"], murs: {"#": "pierre:#7a7a86", "P": "porte:#7a4a22"}, sol: "dalles:#5a5048", plafond: "poutres:#4a3424", sols: {"~": "lave:#ff5a1a"}, lumiere: 0.3}`
-définit le niveau (motifs : brique, pierre, mousse, runes, bois, poutres, porte, metal, grille, dalles, lave, eau, uni ;
-`sols` : des caractères où l'on marche avec un autre sol ; `lumiere` : la lumière ambiante, 0 = le noir, éclairé par les
-torches et le bâton) ; la vue 3D s'ouvre dans une fenêtre (la room et le chat restent visibles) (64 × 64 au plus ; `.` = vide, tout autre caractère = mur). Murs : motifs dessinés par le client
-`"brique:#couleur"`, `"pierre:…"`, `"bois:…"`, `"metal:…"`, `"porte:…"`, `"uni:…"`, ou une image `"img:nom"`.
-`vue3d j, vrai, x, y [, angle]` fait entrer un joueur dans la vue 3D (`vue3d j, faux` l'en sort) ; il se déplace au
-clavier (ZQSD/WASD/flèches) et vise à la souris ; le serveur vérifie chaque position (murs, vitesse).
-`o = objet3d("👻", x, y [, taille])` (ou une image) : un objet/ennemi ; `deplacer3d o, x, y [, secondes]` (glisse),
-`o.image`, `o.taille`, `o.hauteur`, `o.visible` + variables libres ; `supprimer o` ; `objets3d()`.
-`quand tire` … `fin` : un joueur tire (clic ou Espace) ; `cible` = l'objet 3D ou le joueur touché (rien si raté),
-`distance_tir` ; la visée est calculée par le serveur (ligne de vue comprise).
-`j.en3d`, `j.x3d`, `j.y3d`, `j.angle3d` · `distance3d(a, b)` · `ligne_de_vue(a, b)` (objets, joueurs ou [x, y]) ·
-`mur3d_en(x, y)` → le caractère · `mur3d x, y, "."` (ouvrir une porte) · `deplacer3d j, x, y` (téléporter un joueur).
-Les coordonnées : x vers la droite de la carte, y vers le bas, le centre d'une case vide = x + 0,5.
-**La 3D sur une télé de la room** : `ecran3d furnis("ads_mtv_bigtv")` (n'importe quel furni, mural ou au sol) dessine
-le jeu sur l'écran de ce furni, dans la room, au lieu d'une fenêtre. Toute la room regarde : la télé montre la partie du
-joueur en 3D (ou le donjon qui tourne s'il n'y a personne). Le joueur en `vue3d` joue aux flèches (⬆⬇ avancer, ⬅➡
-tourner), Espace tire, Échap le fait sortir. Réglages : `ecran3d tele, {haut: 0.12, bas: 0.12, gauche: 0.08, droite: 0.08}`
-(marges en part de la taille du furni ; `pente: "g"|"d"|"aucune"` pour l'inclinaison, sinon celle du mur) ; `ecran3d rien`.
+### DOOM sur une télé de la room
+`ecran3d furnis("ads_mtv_bigtv")` (n'importe quel furni, mural ou au sol) : la télé où passe le jeu. Réglages :
+`ecran3d tele, {haut: 0.12, bas: 0.12, gauche: 0.08, droite: 0.08}` (marges en part de la taille du furni ;
+`pente: "g"|"d"|"aucune"` pour l'inclinaison, sinon celle du mur) ; `ecran3d rien` (éteint).
 `j.assis` : vrai si le joueur est assis (canapé, chaise…). `marcher_au_clic j, faux` le fige pendant la partie.
-`quand quitte vue3d` … `fin` : le joueur est sorti lui-même de la 3D (Échap ou ✖). Exemple : `examples/salon_tele.rs`.
 **Le vrai DOOM sur la télé** (si l'hôtel héberge le jeu, voir `res/doom/README.md`) : `doom vrai` (la télé passe les démos),
 `doom j` ou `doom j, {carte: "E1M1", niveau: 3}` (j joue ; toute la room regarde la même partie), `doom rien` (éteint).
-Il faut d'abord `ecran3d`. Pendant sa partie `j.en3d` est vrai ; Échap le fait sortir (`quand quitte vue3d`). Touches :
+Il faut d'abord `ecran3d`. Pendant sa partie `j.en3d` est vrai ; Échap le fait sortir (`quand quitte vue3d` … `fin`). Touches :
 flèches, Espace tirer, Maj ouvrir, 1-7 armes. Exemple : `examples/salon_doom.rs`.
 
 ### Looks, clones, costumes
@@ -168,12 +151,12 @@ flèches, Espace tirer, Maj ouvrir, 1-7 armes. Exemple : `examples/salon_doom.rs
 le joueur apparaît avec ce look aux yeux de toute la room ; `costume j, rien` le lui rend. Le costume s'enlève tout seul
 quand il sort de la room ou que le script s'arrête. Un look : codes `xx-nombre(-couleur)` séparés par des points.
 
-### Créatures et objets dessinés (sprites et objets 3D)
-Au lieu d'un emoji ou d'une image, un sprite (`sprite("spectre", case)`) ou un objet 3D peut être une **créature ou un
+### Créatures et objets dessinés (sprites)
+Au lieu d'un emoji ou d'une image, un sprite (`sprite("spectre", case)`) peut être une **créature ou un
 objet dessiné et animé par le client** : `spectre`, `slime`, `demon`, `gardien` (un boss), `torche`, `brasier`,
 `portail`, `orbe`, `boule_feu`, `cle`, `potion`, `coffre`, `levier`, `levier_on`, `poussiere`, `crane`
 (couleur facultative : `"spectre:#ff9b9b"`). Les torches, brasiers, portails, orbes, boules de feu (et un peu la clé,
-la potion, le coffre) éclairent tout seuls dans l'`obscurite` et dans la 3D. C'est bien plus beau que des emoji.
+la potion, le coffre) éclairent tout seuls dans l'`obscurite`. C'est bien plus beau que des emoji.
 
 ### Sons intégrés (sans fichier)
 `son "kit:tir"` : un son fabriqué par le navigateur. Le kit : tir, impact, mort, ramasser, porte, degats, victoire,

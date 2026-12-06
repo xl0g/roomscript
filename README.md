@@ -16,7 +16,7 @@ fin
 ```
 
 Jeux complets, avec leur map à coller dans l'éditeur de plan : voir [`examples/`](examples/README.md) et [`maps/`](maps) —
-Tower defense, échecs (contre l'ordinateur), Tetris, course de bots avec paris, loup-garou, UNO, 2048, pong 1 contre 1, labyrinthe en 3D, jeu de tir en 3D, bataille de bombes, cinéma ASCII, panneau défilant.
+Tower defense, échecs (contre l'ordinateur), Tetris, course de bots avec paris, loup-garou, UNO, 2048, pong 1 contre 1, bataille de bombes, cinéma ASCII, panneau défilant.
 zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
 
 ## Ce que ça fait
@@ -31,8 +31,8 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
   portraits d'avatars cliquables, boutons, jauges, comptes à rebours ; voile sur l'écran (la nuit), flash, secousse,
   grands titres, sons et musique. Les joueurs n'écrivent **ni HTML ni JavaScript** : le script décrit, le client dessine
   avec ses propres composants.
-- **Une vraie vue 3D** : un niveau en grille, des murs texturés, des objets et ennemis, les autres joueurs avec leur
-  look, la visée à la souris. Le navigateur dessine, le serveur reste l'arbitre (positions et tirs vérifiés).
+- **Le vrai DOOM sur une télé de la room** : assis sur le canapé, un joueur joue, toute la room regarde la même partie
+  (moteur libre Chocolate Doom et niveaux Freedoom, hébergés par l'hôtel : voir `res/doom/README.md`).
 - **L'obscurité et la lumière** : la room plonge dans le noir, percé par les halos des joueurs et des torches.
 - **Des créatures et objets dessinés et animés** (spectre, démon, boss, torche, portail, coffre…) et des **sons intégrés**.
 - **Des particules** : explosions, étincelles, fumée, feu, confettis, cœurs, magie… et la météo (neige, pluie,
@@ -135,13 +135,6 @@ images ne viennent que du serveur.
   Seulement des nombres, textes, vrai/faux, listes et dictionnaires (pas de code). Écritures groupées toutes les 2 s.
   Les tests (bouton Tester) n'écrivent jamais en base. Le propriétaire voit et efface les données de sa room avec
   `:script donnees` et `:script donnees effacer`.
-
-### La 3D
-
-Le client dessine la vue (raycasting) et déplace le joueur ; le serveur vérifie chaque position reçue (case libre, pas
-de mur traversé, vitesse plafonnée : sinon il le remet à sa place) et calcule lui-même les tirs (direction, distance,
-ligne de vue, 4 tirs par seconde au plus). Carte de 64 × 64 au plus, 200 objets 3D. Les textures sont des motifs
-dessinés par le client ou des images de la bibliothèque.
 
 ### Costumes
 

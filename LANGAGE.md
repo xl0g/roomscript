@@ -63,13 +63,10 @@ eclaboussures) · `meteo "neige"` / `meteo rien` · `banniere "LA NUIT TOMBE", 3
 `classement("score", 10)`.
 `d = {pv: 10, nom: "Rex"}` · `d.pv -= 1` · `d["nom"]` · `cles(d)` `valeurs(d)` `copie(d)` · `"pv" dans d`.
 
-## 3D
-`monde3d {carte: […], murs: {"#": "pierre:#777"}, sol, plafond}` · `vue3d j, vrai, x, y` / `vue3d j, faux` ·
-`o = objet3d("👻", x, y)` · `deplacer3d o, x, y, 0.3` · `quand tire` (cible, distance_tir) · `j.x3d` `j.y3d` ·
-`distance3d(a, b)` · `ligne_de_vue(a, b)` · `mur3d_en(x, y)` · `mur3d x, y, "."`. Exemple : `examples/crypte.rs`.
-Sur une télé : `ecran3d furnis("ads_mtv_bigtv")` (marges : `{haut: 0.1, bas: 0.1, gauche: 0.08, droite: 0.08}`) ·
-`ecran3d rien` · `j.assis` · `quand quitte vue3d`. Exemple : `examples/salon_tele.rs`.
-Le vrai DOOM sur la télé : `doom vrai` · `doom j, {carte: "E1M1", niveau: 3}` · `doom rien`. Exemple : `examples/salon_doom.rs`.
+## DOOM sur la télé
+Une télé : `ecran3d furnis("ads_mtv_bigtv")` (marges : `{haut: 0.1, bas: 0.1, gauche: 0.08, droite: 0.08}`) ·
+`ecran3d rien` · `j.assis` · `j.en3d` (il joue) · `quand quitte vue3d` (il s'est levé avec Échap).
+Le jeu : `doom vrai` · `doom j, {carte: "E1M1", niveau: 3}` · `doom rien`. Exemple : `examples/salon_doom.rs`.
 
 ## Looks et costumes
 `j.look` (aussi pour un bot) · `creer_bot("Clone", j.look, case)` · `costume j, "hd-180-1361.ch-215-1218"` ou

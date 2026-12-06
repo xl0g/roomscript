@@ -14,7 +14,7 @@ final class Parser {
     static final Set<String> COMMANDS = Set.of("dire", "annoncer", "tp", "teleporter", "effet", "geler", "liberer",
             "expulser", "basculer", "etat", "deplacer", "log", "afficher", "parler", "marcher", "supprimer", "barre",
             "hud", "etiquette", "projectile", "menu", "verifier", "panneau", "voile", "flash", "secouer", "banniere", "son",
-            "musique", "marcher_au_clic", "costume", "particules", "meteo", "monde3d", "vue3d", "deplacer3d", "mur3d", "ecran3d", "doom", "obscurite", "lumiere");
+            "musique", "marcher_au_clic", "costume", "particules", "meteo", "ecran3d", "doom", "obscurite", "lumiere");
     static final Set<String> RESERVED = Set.of("quand", "fin", "si", "alors", "sinon", "tant", "faire", "pour",
             "chaque", "dans", "repeter", "fois", "attendre", "stop", "sortir", "retour", "et", "ou", "non", "vrai",
             "faux", "rien", "local", "fonction");
@@ -212,7 +212,7 @@ final class Parser {
                 arg = expr();
             }
             case "quitte" -> {
-                // « quand quitte vue3d » : le joueur sort lui-même de la vue 3D (✖ ou Échap)
+                // « quand quitte vue3d » : le joueur aux commandes de DOOM se lève (Échap)
                 if (peek().t() == T.ID && peek().k().equals("vue3d") && (peek(1).t() == T.NL || peek(1).t() == T.EOF)) {
                     next();
                     kind = Kind.QUITTE3D;
@@ -240,7 +240,6 @@ final class Parser {
                 kind = Kind.TOUCHE;
                 if (peek().t() != T.NL && peek().t() != T.EOF) arg = expr();
             }
-            case "tire" -> kind = Kind.TIRE;
             case "dit" -> {
                 kind = Kind.DIT;
                 if (peek().t() != T.NL && peek().t() != T.EOF) arg = expr();
