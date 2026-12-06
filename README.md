@@ -63,9 +63,10 @@ La référence complète du langage est dans [`res/IA.md`](res/IA.md), le texte 
 
 ## Permissions
 
-Un script agit toujours avec les droits du **propriétaire de la room** (son rang, son HC, ce qu'il possède), même
-quand c'est un joueur avec des droits dans la room qui l'écrit. Personne ne peut donc obtenir par un script plus que
-ce que son rang lui permet ailleurs dans l'hôtel.
+Un script agit toujours avec les droits du **propriétaire de la room** (son rang, son HC, ce qu'il possède). C'est
+pourquoi seul le propriétaire (ou un staff qui a `acc_anyroomowner`) peut **enregistrer, lancer ou arrêter** le script,
+effacer ses données ou le publier comme bibliothèque. Un joueur qui a seulement les droits dans la room peut l'ouvrir,
+le vérifier et le tester, mais pas le lancer : sinon il profiterait du rang du propriétaire.
 
 ### Les clés de permission utilisées
 
@@ -147,10 +148,25 @@ disparaît quand le joueur sort de la room ou que le script s'arrête ; un nouve
 
 ### Garde-fous techniques (pour tout le monde, staff compris)
 
-200 000 instructions d'affilée sans `attendre`, 300 blocs en cours par room, 40 messages par seconde, 120 panneaux ou
-effets par seconde (un panneau fait 15 000 caractères et 80 éléments au plus), 1 000 furnis
-posés par room, une touche de clavier par 0,1 s par joueur, et des scripts de 100 000 caractères au plus. Les bots et
-furnis d'un script sont retirés quand il s'arrête ou que la room se décharge.
+- **Calcul** : 200 000 instructions d'affilée sans `attendre` ; 1 million d'instructions par seconde pour toute la
+  room, tous blocs confondus (au-delà, le script est ralenti, pas arrêté) ; `attendre` dure au moins 0,05 s ; 300 blocs
+  en cours par room. Le code d'un script ne tourne jamais sur les fils de l'émulateur (même les filtres des
+  `quand …` et les instructions du haut du script), donc un script lent ne ralentit que sa room.
+- **Mémoire** : textes de 100 000 caractères et listes de 10 000 éléments au plus ; zones ramenées à la taille d'une
+  room ; scripts de 100 000 caractères et 300 niveaux d'imbrication au plus.
+- **Envois** : 400 actions par seconde (dire, tp, etat, effet, menu…), 40 messages de chat et 120 panneaux ou effets
+  par seconde (un panneau : 15 000 caractères, 80 éléments) ; côté joueur, 30 messages par seconde et 12 touches de
+  clavier ; les réponses aux menus et panneaux ne sont acceptées que pour un menu vraiment montré à ce joueur.
+- **Base** : 16 000 caractères par valeur, 8 millions de caractères et 20 000 données par room ; `classement` relu
+  au plus toutes les 2 s ; fresque : 2 000 pixels par seconde pour un script, 1 s au moins entre deux pixels d'un joueur.
+- **Joueurs** : `parler` seulement pour les bots du script (jamais au nom d'un joueur) ; `expulser` ne touche ni le
+  propriétaire ni le staff (`acc_unkickable`) ; `etat` ne change pas les furnis qui gardent des données (trophées,
+  cadeaux, post-it…) ; flashs et secousses limités à un toutes les 0,4 s (et coupés si le joueur a demandé moins
+  d'animations à son système) ; Échap ferme toujours le dernier panneau.
+- **Furnis et bots** : 1 000 furnis posés et 60 bots par room ; ils sont retirés quand le script s'arrête ou que la
+  room se décharge, ne se ramassent pas et ne restent pas si le script s'arrête pendant qu'il les pose.
+- **Images et sons par adresse** : http(s) seulement, adresses internes refusées, 20 s pour télécharger, images de
+  6 millions de pixels au plus, 200 demandes en attente au plus.
 
 ## Installation
 

@@ -52,7 +52,7 @@ une liste de tout ça, ou une variable (réévaluée à chaque fois : `quand mar
 |---|---|
 | `dire "texte"` | bulle visible par le joueur seul (sans `moi` : toute la room) |
 | `annoncer "texte"` | bulle pour toute la room |
-| `parler "texte"` | le joueur ou le bot le dit à voix haute |
+| `parler z, "texte"` | un **bot** du script le dit à voix haute (jamais un joueur : pour lui, `dire`) |
 | `tp CIBLE` / `marcher CIBLE` | téléporter / faire marcher un joueur ou un bot |
 | `effet n` | effet d'avatar (0 = aucun) |
 | `geler` / `liberer` / `expulser` | joueurs uniquement |
@@ -195,8 +195,11 @@ caractères par valeur. Pendant les tests, rien n'est écrit (mémoire). Exemple
 
 ### Limites
 200 000 instructions sans `attendre` (au-delà : erreur « boucle sans fin ? ») — dans un long calcul, mettre `attendre 0`
-de temps en temps ; 300 blocs en cours ; 40 messages par seconde ; 120 panneaux ou effets par seconde ; script de 100 000 caractères ; une touche
-par 0,1 s par joueur.
+de temps en temps (une pause dure au moins 0,05 s) ; 1 million d'instructions par seconde pour toute la room (au-delà le
+script est ralenti) ; 300 blocs en cours ; 400 actions par seconde ; 40 messages par seconde ; 120 panneaux ou effets
+par seconde (flash et secouer : un toutes les 0,4 s chez le joueur) ; textes de 100 000 caractères et listes de 10 000
+éléments au plus ; 8 millions de caractères sauvés par room ; script de 100 000 caractères ; 12 touches par seconde
+par joueur. Seul le propriétaire de la room enregistre et lance le script.
 
 ### Bonnes pratiques (testées)
 - **Un jeu en temps réel = une seule boucle** dans le bloc qui lance la partie (`tant que en_jeu … attendre 0.2 fin`),

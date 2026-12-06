@@ -322,8 +322,15 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     }
 
     /** Lit un script et y ajoute les fonctions et constantes des bibliothèques qu'il importe. */
+    /** les joueurs dont les tests tournent */
+    private final Set<Integer> testing = ConcurrentHashMap.newKeySet();
+
     Ast.Program compile(String source) {
-        return withImports(Parser.parse(source), new java.util.HashSet<>(), 0);
+        try {
+            return withImports(Parser.parse(source), new java.util.HashSet<>(), 0);
+        } catch (StackOverflowError e) {
+            throw new ScriptError(1, "script trop imbriqué (trop de parenthèses ou de blocs les uns dans les autres)");
+        }
     }
 
     private Ast.Program withImports(Ast.Program prog, Set<String> seen, int depth) {
@@ -495,6 +502,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     public void onExit(UserExitRoomEvent event) {
         int id = event.user.getUserInfo().getId();
         tagMode.remove(id);
+        uploads.remove(id);
+        channelRate.remove(id);
         for (Engine e : engines.values()) {
             if (e.present.contains(id)) e.onExit(event.user);
             e.forgetPlayer(id);
@@ -513,6 +522,17 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         int fx = event.fromLocation.x, fy = event.fromLocation.y, tx = event.toLocation.x, ty = event.toLocation.y;
         e.onLeaveTile(u, fx, fy, tx, ty);
         scheduler.schedule(() -> e.onArriveTile(u, fx, fy, tx, ty), STEP_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /** un bot créé par un script ne se ramasse pas : il n'existe pas en base, il disparaît avec le script */
+    @EventHandler
+    public void onBotPickup(polaris.plugin.events.bots.BotPickUpEvent event) {
+        for (Engine e : engines.values()) {
+            if (e.ownsBot(event.bot)) {
+                event.setCancelled(true);
+                return;
+            }
+        }
     }
 
     @EventHandler
@@ -593,6 +613,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             case ":script" -> {
                 if (Lexer.fold(arg.toLowerCase()).startsWith("donnees")) {
                     if (Lexer.fold(arg.toLowerCase()).matches("donnees\\s+effacer")) {
+                        if (!isOwner(u, room)) {
+                            tell(u, "Seul le propriétaire de la room peut effacer les données de son script.");
+                            return;
+                        }
                         int n = store.wipe(room.getId());
                         tell(u, n < 0 ? "Effacement impossible pour l'instant." : n + " donnée(s) gardée(s) par le script de cette room effacée(s).");
                     } else {
@@ -603,11 +627,19 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                     return;
                 }
                 if (arg.toLowerCase().startsWith("publier ")) {
+                    if (!isOwner(u, room)) {
+                        tell(u, "Seul le propriétaire de la room peut publier son script comme bibliothèque.");
+                        return;
+                    }
                     publishLib(u, room, arg.substring(8).trim());
                     return;
                 }
                 switch (arg.toLowerCase()) {
                     case "stop", "off" -> {
+                        if (!isOwner(u, room)) {
+                            tell(u, "Seul le propriétaire de la room peut arrêter ou lancer son script.");
+                            return;
+                        }
                         setEnabled(room.getId(), false);
                         stopRoom(room.getId(), "script arrêté");
                         tell(u, "Script arrêté.");
@@ -616,6 +648,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                         for (String l : libList().split("\n")) tell(u, l);
                     }
                     case "start", "on", "relancer" -> {
+                        if (!isOwner(u, room)) {
+                            tell(u, "Seul le propriétaire de la room peut arrêter ou lancer son script.");
+                            return;
+                        }
                         setEnabled(room.getId(), true);
                         ScriptError err = startRoom(room, true);
                         tell(u, err == null ? "Script lancé." : "Erreur de syntaxe, " + err);
@@ -682,6 +718,38 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     @EventHandler
     public void onChannel(UserPluginChannelEvent event) {
         if (!CHANNEL.equals(event.channel)) return;
+        try {
+            onChannel0(event);
+        } catch (Exception e) {
+            LOGGER.debug("RoomScript : message ignoré ({})", e.toString());
+        }
+    }
+
+    /** joueur → [début de la fenêtre (ms), messages dans la fenêtre, touches dans la fenêtre] */
+    private final ConcurrentHashMap<Integer, long[]> channelRate = new ConcurrentHashMap<>();
+    static final int MAX_CHANNEL_PER_SEC = 30, MAX_KEYS_PER_SEC = 12;
+
+    /** 30 messages par seconde au plus par joueur (12 touches de clavier) ; le reste est ignoré */
+    private boolean allowChannel(int uid, boolean key) {
+        long[] r = channelRate.computeIfAbsent(uid, k -> new long[3]);
+        synchronized (r) {
+            long now = System.currentTimeMillis();
+            if (now - r[0] >= 1000) {
+                r[0] = now;
+                r[1] = 0;
+                r[2] = 0;
+            }
+            if (++r[1] > MAX_CHANNEL_PER_SEC) return false;
+            return !key || ++r[2] <= MAX_KEYS_PER_SEC;
+        }
+    }
+
+    /** le vrai propriétaire de la room (ou un staff qui a acc_anyroomowner) : lui seul enregistre, lance ou arrête le script */
+    private boolean isOwner(User u, Room room) {
+        return room.getOwnerId() == u.getUserInfo().getId() || u.hasPermission("acc_anyroomowner");
+    }
+
+    private void onChannel0(UserPluginChannelEvent event) {
         User u = event.user;
         Room room = u.getUserInfo().getCurrentRoom();
         if (room == null) return;
@@ -692,6 +760,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             return;
         }
         String a = in.has("a") ? in.get("a").getAsString() : "";
+        if (!allowChannel(u.getUserInfo().getId(), a.equals("key"))) return;
         if (a.equals("menu")) {
             // un choix dans une fenêtre ouverte par « menu » : tout le monde peut répondre à la sienne
             Engine e = engines.get(room.getId());
@@ -790,6 +859,14 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                 if (source == null) return;
                 JsonObject res = new JsonObject();
                 res.addProperty("t", "saved");
+                if (!isOwner(u, room)) {
+                    // le script tourne avec les droits du propriétaire : quelqu'un qui a seulement les droits dans la room
+                    // ne doit pas pouvoir s'en servir
+                    res.addProperty("ok", false);
+                    res.addProperty("msg", "seul le propriétaire de la room peut enregistrer et lancer son script (tu peux le vérifier et le tester)");
+                    send(u, res);
+                    return;
+                }
                 if (source.length() > MAX_SOURCE) {
                     res.addProperty("ok", false);
                     res.addProperty("msg", "script trop long (" + MAX_SOURCE + " caractères max)");
@@ -821,11 +898,13 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                 sendState(room);
             }
             case "stop" -> {
+                if (!isOwner(u, room)) return;
                 setEnabled(room.getId(), false);
                 stopRoom(room.getId(), "script arrêté");
                 sendState(room);
             }
             case "start" -> {
+                if (!isOwner(u, room)) return;
                 setEnabled(room.getId(), true);
                 ScriptError err = startRoom(room, true);
                 if (err != null) {
@@ -847,8 +926,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     private String receive(int uid, JsonObject in) {
         int i = in.get("i").getAsInt(), n = in.get("n").getAsInt();
         if (n < 1 || n > MAX_SOURCE / CHUNK + 1 || i < 0 || i >= n) return null;
+        String s = in.get("s").getAsString();
+        if (s.length() > CHUNK) return null;
         String[] parts = uploads.compute(uid, (k, v) -> (v == null || v.length != n || i == 0) ? new String[n] : v);
-        parts[i] = in.get("s").getAsString();
+        parts[i] = s;
         for (String p : parts) if (p == null) return null;
         uploads.remove(uid);
         return String.join("", parts);
@@ -918,9 +999,23 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             }
         }
         Values.Player me = Engine.player(u);
+        if (prog.tests().size() > 50) {
+            sendLog(u, "warn", "50 tests au plus : les suivants ne sont pas lancés");
+        }
+        if (!testing.add(u.getUserInfo().getId())) {
+            sendLog(u, "warn", "des tests tournent déjà : attends qu'ils finissent");
+            return;
+        }
         Thread.ofVirtual().name("roomscript-test").start(() -> {
+          try {
             int ok = 0;
-            for (Ast.Test t : prog.tests()) {
+            long debut = System.currentTimeMillis();
+            List<Ast.Test> liste = prog.tests().subList(0, Math.min(50, prog.tests().size()));
+            for (Ast.Test t : liste) {
+                if (System.currentTimeMillis() - debut > 10_000) {
+                    sendLog(u, "warn", "les tests ont pris plus de 10 secondes en tout : arrêtés");
+                    break;
+                }
                 Engine e = new Engine(this, null, prog);
                 e.testTags = tagMap;
                 e.testFurni.putAll(furni);
@@ -958,7 +1053,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                     }
                 }
             }
-            sendLog(u, ok == prog.tests().size() ? "ok" : "warn", ok + "/" + prog.tests().size() + " tests réussis");
+            sendLog(u, ok == liste.size() ? "ok" : "warn", ok + "/" + liste.size() + " tests réussis");
+          } finally {
+            testing.remove(u.getUserInfo().getId());
+          }
         });
     }
 
@@ -1154,6 +1252,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     private final ConcurrentHashMap<Integer, Long> lastErrLog = new ConcurrentHashMap<>();
 
     void log(int roomId, String lvl, String msg) {
+        if (msg.length() > 1000) msg = msg.substring(0, 1000) + "…";
         if (lvl.equals("err") || lvl.equals("warn")) {
             // aussi dans le journal de l'émulateur, pour les admins (une ligne toutes les 5 s par room au plus)
             long now = System.currentTimeMillis();

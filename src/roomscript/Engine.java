@@ -50,6 +50,10 @@ final class Engine {
     static final int MAX_DEPTH = 64;
     static final int MAX_MSGS_PER_SEC = 40;
     static final int MAX_LIST = 10_000;
+    /** la plus longue chaîne de caractères qu'un script peut fabriquer */
+    static final int MAX_TEXT = 100_000;
+    /** la plus courte pause d'« attendre » (secondes) */
+    static final double MIN_WAIT = 0.05;
     static final int MAX_BOTS = 60;
     private static final java.util.concurrent.atomic.AtomicInteger NEXT_BOT_ID =
             new java.util.concurrent.atomic.AtomicInteger(1_900_000_000);
@@ -163,45 +167,61 @@ final class Engine {
     // --- cycle de vie -------------------------------------------------------------------------
     void start() {
         for (User u : room.getCurrentUsers().values()) present.add(u.getUserInfo().getId());
-        Ctx init = new Ctx();
-        init.noWait = true;
-        try {
-            exec(prog.init(), init);
-        } catch (ScriptError e) {
-            plugin.log(roomId, "err", e.toString());
-        } catch (StopSignal | BreakSignal | ReturnSignal ignored) {
-        }
-        for (Handler h : prog.handlers()) {
-            if (h.kind() == Kind.TIMER) {
-                double sec;
+        // Le code d'initialisation est du code du script : il tourne dans son propre fil, pas sur le thread de
+        // l'émulateur qui charge la room ou enregistre le script (on l'attend au plus 3 s).
+        Thread t = Thread.ofVirtual().name("roomscript-init-" + roomId).start(() -> {
+            try {
+                Ctx init = new Ctx();
+                init.noWait = true;
                 try {
-                    sec = num(eval(h.arg(), new Ctx()), h.line()) * h.factor();
+                    exec(prog.init(), init);
                 } catch (ScriptError e) {
                     plugin.log(roomId, "err", e.toString());
-                    continue;
+                } catch (StopSignal | BreakSignal | ReturnSignal ignored) {
                 }
-                if (sec < 0.5) {
-                    plugin.log(roomId, "warn", "ligne " + h.line() + " : intervalle minimum 0,5 s (corrigé)");
-                    sec = 0.5;
-                }
-                long ms = (long) (sec * 1000);
-                AtomicBoolean busy = new AtomicBoolean();
-                timers.add(plugin.scheduler().scheduleAtFixedRate(() -> {
-                    if (!running || !busy.compareAndSet(false, true)) return;
-                    boolean started = spawn(() -> {
+                for (Handler h : prog.handlers()) {
+                    if (h.kind() == Kind.TIMER) {
+                        double sec;
                         try {
-                            exec(h.body(), new Ctx());
-                        } finally {
-                            busy.set(false);
+                            sec = num(eval(h.arg(), new Ctx()), h.line()) * h.factor();
+                        } catch (ScriptError e) {
+                            plugin.log(roomId, "err", e.toString());
+                            continue;
                         }
-                    });
-                    if (!started) busy.set(false);
-                }, ms, ms, TimeUnit.MILLISECONDS));
-            } else if (h.kind() == Kind.DEMARRAGE) {
-                spawn(() -> exec(h.body(), new Ctx()));
+                        if (sec < 0.5) {
+                            plugin.log(roomId, "warn", "ligne " + h.line() + " : intervalle minimum 0,5 s (corrigé)");
+                            sec = 0.5;
+                        }
+                        long ms = (long) (sec * 1000);
+                        AtomicBoolean busy = new AtomicBoolean();
+                        timers.add(plugin.scheduler().scheduleAtFixedRate(() -> {
+                            if (!running || !busy.compareAndSet(false, true)) return;
+                            boolean started = spawn(() -> {
+                                try {
+                                    exec(h.body(), new Ctx());
+                                } finally {
+                                    busy.set(false);
+                                }
+                            });
+                            if (!started) busy.set(false);
+                        }, ms, ms, TimeUnit.MILLISECONDS));
+                    } else if (h.kind() == Kind.DEMARRAGE) {
+                        spawn(() -> exec(h.body(), new Ctx()));
+                    }
+                }
+                plugin.broadcastOverlay(this); // les joueurs déjà là apprennent si le script écoute le clavier
+            } catch (Throwable e) {
+                if (!(e instanceof StopSignal)) plugin.log(roomId, "err", "démarrage : " + (e instanceof ScriptError ? e.toString() : "erreur interne " + e));
+            } finally {
+                threads.remove(Thread.currentThread());
             }
+        });
+        threads.add(t);
+        try {
+            t.join(3000);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
         }
-        plugin.broadcastOverlay(this); // les joueurs déjà là apprennent si le script écoute le clavier
     }
 
     void stop() {
@@ -225,6 +245,8 @@ final class Engine {
         spriteSent.clear();
         restoreCostumes();
         fresques.clear();
+        choixOuverts.clear();
+        fresquesVues.clear();
         plugin.broadcastOverlay(this);
         try {
             plugin.scheduler().execute(() -> plugin.store().flush(roomId));
@@ -265,30 +287,35 @@ final class Engine {
 
     // --- événements ---------------------------------------------------------------------------
     private void fire(Kind kind, User u, Map<String, Object> binds, Matcher m) {
-        if (!running) return;
-        for (Handler h : prog.handlers()) {
-            if (h.kind() != kind) continue;
-            Ctx c = new Ctx();
-            if (u != null) c.locals.put("moi", player(u));
-            c.locals.putAll(binds);
-            if (m != null) {
-                c.noWait = true;
-                Object match;
-                try {
-                    match = m.match(h, c);
-                } catch (ScriptError e) {
-                    plugin.log(roomId, "err", e.toString());
-                    continue;
-                } catch (RuntimeException e) {
-                    continue;
+        if (!running || !hasHandler(kind)) return;
+        Object moi = u != null ? player(u) : null;
+        // Les filtres (« quand clique sur X », « quand dit "…" ») sont du code du script : ils s'évaluent dans un fil
+        // du script, jamais sur le thread de l'émulateur qui a reçu l'événement (paquet, pas, chat).
+        spawn(() -> {
+            for (Handler h : prog.handlers()) {
+                if (h.kind() != kind || !running) continue;
+                Ctx c = new Ctx();
+                if (moi != null) c.locals.put("moi", moi);
+                c.locals.putAll(binds);
+                if (m != null) {
+                    c.noWait = true;
+                    Object match;
+                    try {
+                        match = m.match(h, c);
+                    } catch (ScriptError e) {
+                        plugin.log(roomId, "err", e.toString());
+                        continue;
+                    } catch (RuntimeException e) {
+                        continue;
+                    }
+                    if (match == null) continue;
+                    if (match instanceof Furni f) c.locals.put("furni", f);
+                    c.noWait = false;
+                    c.steps = 0;
                 }
-                if (match == null) continue;
-                if (match instanceof Furni f) c.locals.put("furni", f);
-                c.noWait = false;
-                c.steps = 0;
+                spawn(() -> exec(h.body(), c));
             }
-            spawn(() -> exec(h.body(), c));
-        }
+        });
     }
 
     void onEnter(User u) {
@@ -365,7 +392,27 @@ final class Engine {
 
     static final Set<String> KEYS = Set.of("gauche", "droite", "haut", "bas", "espace");
 
-    void onMenu(User u, String id, int choice, String label) {
+    /** les menus et panneaux ouverts chez chaque joueur : id → les libellés des boutons ([0] : rien), et s'ils restent ouverts */
+    private record Choix(String[] labels, boolean garder) {}
+
+    private final ConcurrentHashMap<Integer, ConcurrentHashMap<String, Choix>> choixOuverts = new ConcurrentHashMap<>();
+
+    void ouvrirChoix(int uid, String id, List<String> labels, boolean garder) {
+        String[] l = new String[labels.size() + 1];
+        l[0] = "";
+        for (int i = 0; i < labels.size(); i++) l[i + 1] = labels.get(i);
+        ConcurrentHashMap<String, Choix> m = choixOuverts.computeIfAbsent(uid, k -> new ConcurrentHashMap<>());
+        if (m.size() >= 50 && !m.containsKey(id)) m.clear();
+        m.put(id, new Choix(l, garder));
+    }
+
+    /** Une réponse à un menu ou à un panneau : seulement s'il a bien été montré à ce joueur, avec ce bouton. */
+    void onMenu(User u, String id, int choice, String ignoredLabel) {
+        ConcurrentHashMap<String, Choix> m = choixOuverts.get(u.getUserInfo().getId());
+        Choix ch = m == null ? null : m.get(id);
+        if (ch == null || choice < 0 || choice >= ch.labels().length) return;
+        if (!ch.garder() || choice == 0) m.remove(id);
+        String label = ch.labels()[choice];
         fire(Kind.CHOISIT, u, Map.of("choix", (double) choice, "choix_texte", label, "menu_id", id), (h, c) -> {
             if (h.arg() == null) return Boolean.TRUE;
             return eq(eval(h.arg(), c), id) ? Boolean.TRUE : null;
@@ -437,6 +484,67 @@ final class Engine {
         if (!running) throw new StopSignal();
         if (++c.steps > MAX_STEPS)
             throw new ScriptError(line, "trop d'instructions d'affilée (boucle sans fin ? ajoute un « attendre »)");
+        if ((c.steps & 1023) == 0) {
+            if (Thread.currentThread().isInterrupted()) throw new StopSignal();
+            if (room != null) budget(1024);
+        }
+    }
+
+    // Le budget de calcul de la room, tous fils confondus : au-delà, les fils du script attendent la seconde suivante.
+    // Un script ne peut donc pas prendre plus que sa part du processeur, même avec 300 fils et des « attendre » courts.
+    static final long MAX_STEPS_PER_SEC = 1_000_000;
+    private long budgetWindow, budgetUsed;
+    private long budgetWarn;
+
+    private void budget(long n) {
+        long wait;
+        synchronized (this) {
+            long now = System.currentTimeMillis();
+            if (now - budgetWindow >= 1000) {
+                budgetWindow = now;
+                budgetUsed = 0;
+            }
+            budgetUsed += n;
+            wait = budgetUsed > MAX_STEPS_PER_SEC ? budgetWindow + 1000 - now : 0;
+            if (wait > 0 && now - budgetWarn > 10_000) {
+                budgetWarn = now;
+                plugin.log(roomId, "warn", "le script calcule beaucoup (plus de " + MAX_STEPS_PER_SEC + " instructions par seconde) : il est ralenti");
+            }
+        }
+        if (wait > 0) {
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                throw new StopSignal();
+            }
+            if (!running) throw new StopSignal();
+        }
+    }
+
+    // Le rythme des actions sur la room et les joueurs (dire, tp, etat, effet, menu…) : 400 par seconde au plus ;
+    // au-delà, le fil attend la seconde suivante.
+    static final int MAX_ACTIONS_PER_SEC = 400;
+    private long actWindow;
+    private int actUsed;
+
+    private void cadence() {
+        long wait;
+        synchronized (this) {
+            long now = System.currentTimeMillis();
+            if (now - actWindow >= 1000) {
+                actWindow = now;
+                actUsed = 0;
+            }
+            wait = ++actUsed > MAX_ACTIONS_PER_SEC ? actWindow + 1000 - now : 0;
+        }
+        if (wait > 0) {
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                throw new StopSignal();
+            }
+            if (!running) throw new StopSignal();
+        }
     }
 
     void exec(List<Stmt> body, Ctx c) {
@@ -507,6 +615,7 @@ final class Engine {
                 if (c.noWait) throw new ScriptError(w.line(), "« attendre » n'est pas permis ici");
                 double sec = num(eval(w.amount(), c), w.line()) * w.factor();
                 sec = Math.max(0, Math.min(3600, sec));
+                if (room != null) sec = Math.max(MIN_WAIT, sec);   // « attendre 0 » ne doit pas offrir un budget neuf à volonté
                 c.steps = 0;
                 try {
                     if (room != null) Thread.sleep((long) (sec * 1000));
@@ -572,7 +681,10 @@ final class Engine {
             case Lit l -> l.v();
             case Interp in -> {
                 StringBuilder sb = new StringBuilder();
-                for (Expr part : in.parts()) sb.append(text(eval(part, c)));
+                for (Expr part : in.parts()) {
+                    sb.append(text(eval(part, c)));
+                    if (sb.length() > MAX_TEXT) throw new ScriptError(in.line(), "texte trop long (" + MAX_TEXT + " caractères max)");
+                }
                 yield sb.toString();
             }
             case Var v -> lookup(v, c);
@@ -685,15 +797,20 @@ final class Engine {
             return out;
         }
         if (x instanceof List<?> lx) {
+            List<Object> sx = snapshot(lx), sy = y instanceof List<?> ly ? snapshot(ly) : null;
+            if (sx.size() + (sy == null ? 1 : sy.size()) > MAX_LIST) throw new ScriptError(line, "liste trop longue (" + MAX_LIST + " max)");
             List<Object> out = newList();
-            out.addAll(snapshot(lx));
-            if (y instanceof List<?> ly) out.addAll(snapshot(ly));
+            out.addAll(sx);
+            if (sy != null) out.addAll(sy);
             else out.add(y);
             return out;
         }
         if (x instanceof String || y instanceof String || x instanceof Player || y instanceof Player
-                || x instanceof Npc || y instanceof Npc)
-            return text(x) + text(y);
+                || x instanceof Npc || y instanceof Npc) {
+            String tx = text(x), ty = text(y);
+            if ((long) tx.length() + ty.length() > MAX_TEXT) throw new ScriptError(line, "texte trop long (" + MAX_TEXT + " caractères max)");
+            return tx + ty;
+        }
         return num(x, line) + num(y, line);
     }
 
@@ -989,6 +1106,7 @@ final class Engine {
             }
             return;
         }
+        if (room != null && !cmd.name().equals("peindre")) cadence();
         if (UI_COMMANDS.contains(cmd.name())) {
             uiCommand(cmd.name(), a, c, line);
             return;
@@ -1055,9 +1173,9 @@ final class Engine {
                 String msg = join(a);
                 for (Object t : ts) {
                     if (!allowMsg()) break;
-                    if (t instanceof Player p) {
-                        User u = room.getUser(p.id());
-                        if (u != null) plugin.say(room, u, clip(msg));
+                    if (t instanceof Player) {
+                        // jamais au nom d'un vrai joueur : ce serait lui faire dire n'importe quoi devant tout le monde
+                        throw new ScriptError(line, "parler : seulement pour un bot du script (pour un joueur : dire)");
                     } else if (t instanceof Npc n && bots.get(n.id()) != null) {
                         bots.get(n.id()).talk(clip(msg));
                     }
@@ -1106,7 +1224,7 @@ final class Engine {
                             if (WiredFreezeUtil.isFrozen(unit)) WiredFreezeUtil.unfreeze(room, unit);
                         }
                         default -> {
-                            if (!room.isOwner(u)) room.kickUser(u, false);
+                            if (!room.isOwner(u) && !u.hasPermission("acc_unkickable")) room.kickUser(u, false);
                         }
                     }
                 }
@@ -1182,10 +1300,14 @@ final class Engine {
                     throw new ScriptError(line, "menu j, \"id\", \"Titre\", [\"choix 1\", \"choix 2\"]");
                 List<String> labels = new ArrayList<>();
                 for (Object o : snapshot(opts)) labels.add(clip(text(o)));
+                String mid = clipTo(text(a.get(0)), 40);
+                List<String> shown = labels.subList(0, Math.min(labels.size(), 10));
                 for (Object t : ts) {
                     if (t instanceof Player p) {
                         User u = room.getUser(p.id());
-                        if (u != null) plugin.sendMenu(u, text(a.get(0)), clip(text(a.get(1))), labels);
+                        if (u == null || !allowUi()) continue;
+                        ouvrirChoix(p.id(), mid, shown, false);
+                        plugin.sendMenu(u, mid, clip(text(a.get(1))), shown);
                     }
                 }
             }
@@ -1450,6 +1572,8 @@ final class Engine {
     // --- la fresque collective : un furni devient une toile de pixels où chacun peint -----------------------------
     /** les toiles allumées par le script : furni → toile */
     final ConcurrentHashMap<Integer, Fresque.F> fresques = new ConcurrentHashMap<>();
+    /** les toiles déjà lues pendant ce lancement (allumées ou non) */
+    private final ConcurrentHashMap<Integer, Fresque.F> fresquesVues = new ConcurrentHashMap<>();
     private final List<int[]> fqAEnvoyer = new ArrayList<>();
     private boolean fqEnvoiPrevu;
 
@@ -1487,6 +1611,8 @@ final class Engine {
                 Object t = a.get(0);
                 if (t instanceof List<?> l) t = l.isEmpty() ? null : l.get(0);
                 if (!(t instanceof Furni f)) throw new ScriptError(line, "fresque : la toile est un furni, pas " + typeName(t));
+                if (placed.containsKey(f.id()))
+                    throw new ScriptError(line, "fresque : la toile doit être un vrai furni de la room, pas un furni posé par le script");
                 Object d = a.get(1);
                 if (d == null || Boolean.FALSE.equals(d)) {
                     if (fresques.remove(f.id()) != null) envoyerFresques();
@@ -1513,14 +1639,21 @@ final class Engine {
                     pente = ps.startsWith("g") ? "g" : ps.startsWith("d") ? "d" : "";
                 }
                 Fresque.F fr = fresques.get(f.id());
-                if (fr == null || fr.w != w || fr.h != h) {
-                    if (fr == null && fresques.size() >= Fresque.MAX_PAR_ROOM)
-                        throw new ScriptError(line, "fresque : " + Fresque.MAX_PAR_ROOM + " toiles par room au plus");
-                    fr = plugin != null && room != null ? plugin.fresque().charger(f.id(), w, h) : new Fresque.F(f.id(), w, h);
+                if (fr == null) fr = fresquesVues.get(f.id());
+                if (fr == null && fresques.size() >= Fresque.MAX_PAR_ROOM)
+                    throw new ScriptError(line, "fresque : " + Fresque.MAX_PAR_ROOM + " toiles par room au plus");
+                if (fr == null) {
+                    // lue en base une seule fois par lancement du script
+                    fr = plugin != null && room != null ? plugin.fresque().charger(f.id(), Fresque.MAX_COTE, Fresque.MAX_COTE) : new Fresque.F(f.id(), w, h);
+                    fresquesVues.put(f.id(), fr);
+                }
+                if (fr.w != w || fr.h != h) {
+                    fr = fr.recadrer(w, h);
+                    fresquesVues.put(f.id(), fr);
                 }
                 fr.cle = cle;
                 fr.pente = pente;
-                if (r.get("delai") != null) fr.delai = (int) clamp(num(r.get("delai"), line), 0, 3600);
+                if (r.get("delai") != null) fr.delai = (int) clamp(num(r.get("delai"), line), 1, 3600);   // 1 s au moins par joueur
                 String[] noms = {"haut", "droite", "bas", "gauche"};
                 double[] m = fr.marges.clone();
                 for (int i = 0; i < 4; i++) if (r.get(noms[i]) != null) m[i] = clamp(num(r.get(noms[i]), line), 0, 0.45);
@@ -1538,6 +1671,7 @@ final class Engine {
                     throw new ScriptError(line, "peindre : la fresque est pleine (" + Fresque.MAX_PIXELS + " pixels posés) : fresque_effacer toile");
                 fr.poser(x, y, c, "script");
                 if (plugin == null || room == null) return;
+                rythmePeindre();
                 plugin.fresque().ecrire(fr, x, y, c, 0, "script");
                 synchronized (fqAEnvoyer) {
                     fqAEnvoyer.add(new int[] {fr.item, x, y, c});
@@ -1577,9 +1711,45 @@ final class Engine {
         }
     }
 
+    /** l'état des toiles part au plus toutes les 100 ms, quel que soit le nombre de « fresque » du script */
+    private boolean fqEtatPrevu;
+
     void envoyerFresques() {
         if (plugin == null || room == null) return;
-        plugin.broadcastRaw(this, Fresque.etat(roomId, fresques.values()));
+        synchronized (fqAEnvoyer) {
+            if (fqEtatPrevu) return;
+            fqEtatPrevu = true;
+        }
+        plugin.scheduler().schedule(() -> {
+            synchronized (fqAEnvoyer) {
+                fqEtatPrevu = false;
+            }
+            if (running) plugin.broadcastRaw(this, Fresque.etat(roomId, fresques.values()));
+        }, 100, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    // « peindre » : 2000 pixels par seconde au plus pour la room (au-delà, le fil attend la seconde suivante)
+    private long peintWindow;
+    private int peintUsed;
+
+    private void rythmePeindre() {
+        long wait;
+        synchronized (fqAEnvoyer) {
+            long now = System.currentTimeMillis();
+            if (now - peintWindow >= 1000) {
+                peintWindow = now;
+                peintUsed = 0;
+            }
+            wait = ++peintUsed > 2000 ? peintWindow + 1000 - now : 0;
+        }
+        if (wait > 0) {
+            try {
+                Thread.sleep(wait);
+            } catch (InterruptedException e) {
+                throw new StopSignal();
+            }
+            if (!running) throw new StopSignal();
+        }
     }
 
     /** la toile vue par un joueur qui arrive */
@@ -1958,7 +2128,24 @@ final class Engine {
         }
     }
 
+    /** les boutons d'un panneau, dans l'ordre de leur numéro (« n ») */
+    private static void boutonsDe(com.google.gson.JsonElement e, List<String> out) {
+        if (e == null) return;
+        if (e.isJsonArray()) {
+            for (com.google.gson.JsonElement x : e.getAsJsonArray()) boutonsDe(x, out);
+        } else if (e.isJsonObject()) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.has("n") && o.get("n").isJsonPrimitive()) {
+                int n = o.get("n").getAsInt();
+                while (out.size() < n) out.add("");
+                out.set(n - 1, o.has("l") ? o.get("l").getAsString() : "");
+            }
+            for (String k : o.keySet()) if (!k.equals("n") && !k.equals("l")) boutonsDe(o.get(k), out);
+        }
+    }
+
     void forgetPlayer(int uid) {
+        choixOuverts.remove(uid);
         costumes.remove(uid);
         if (doomSession != 0 && doomPilot == uid) {
             finDoom();
@@ -2250,6 +2437,18 @@ final class Engine {
                     }
                     o.add("opts", opts);
                 }
+                if (!test) {
+                    boolean garder = o.has("opts") && o.getAsJsonArray("opts").toString().contains("\"garder\"");
+                    List<String> boutons = new ArrayList<>();
+                    if (o.has("items")) boutonsDe(o.get("items"), boutons);
+                    for (Object t : ts) {
+                        if (!(t instanceof Player p)) continue;
+                        if (a.get(1) == null) {
+                            ConcurrentHashMap<String, Choix> m = choixOuverts.get(p.id());
+                            if (m != null) m.remove(id);
+                        } else ouvrirChoix(p.id(), id, boutons, garder);
+                    }
+                }
                 if (test) {
                     testOut.add("panneau " + id + " : " + (a.get(1) == null ? "fermé" : text(a.get(1))));
                     if (testEcho) System.out.println("  [panneau " + id + " " + o + "]");
@@ -2525,6 +2724,11 @@ final class Engine {
             return null;
         }
         placed.put(item.getId(), item);
+        if (!running) {   // le script s'est arrêté pendant la pose : on le retire tout de suite
+            placed.remove(item.getId());
+            removePlaced(List.of(item));
+            throw new StopSignal();
+        }
         return new Furni(item.getId());
     }
 
@@ -2584,7 +2788,17 @@ final class Engine {
         bots.put(id, bot);
         room.sendComposer(new RoomUsersComposer(bot).compose());
         room.sendComposer(new RoomUserStatusComposer(unit).compose());
+        if (!running) {   // le script s'est arrêté pendant la création : on le retire tout de suite
+            bots.remove(id);
+            removeBot(bot);
+            throw new StopSignal();
+        }
         return new Npc(id);
+    }
+
+    /** ce bot a été créé par ce script (il ne doit jamais finir dans un inventaire) */
+    boolean ownsBot(Bot b) {
+        return b != null && bots.get(b.getId()) == b;
     }
 
     private void removeBot(Bot b) {
@@ -2646,7 +2860,7 @@ final class Engine {
     }
 
     void announce(String msg) {
-        if (msg.isEmpty()) return;
+        if (msg.isEmpty() || !allowMsg()) return;
         for (User u : room.getCurrentUsers().values()) {
             if (u == null || u.getClient() == null || u.getRoomUnit() == null) continue;
             RoomChatMessage m = new RoomChatMessage(clip(msg), u.getRoomUnit(), RoomChatMessageBubbles.WIRED);
@@ -2655,6 +2869,10 @@ final class Engine {
     }
 
     private void setState(UserItem it, int s) {
+        String inter = it.getBaseItem().getInteractionType() == null ? "default"
+                : it.getBaseItem().getInteractionType().getName().toLowerCase(Locale.ROOT);
+        // l'état d'un trophée (sa gravure), d'un cadeau (son contenu), d'un post-it… est une donnée : on n'y touche pas
+        if (!Policy.SAFE_INTERACTIONS.contains(inter) && !placed.containsKey(it.getId())) return;
         it.setExtradata(String.valueOf(s));
         it.needsUpdate(true);
         room.updateItemState(it);
@@ -2823,6 +3041,8 @@ final class Engine {
         return s;
     }
 
+    private static final ThreadLocal<int[]> TEXT_DEPTH = ThreadLocal.withInitial(() -> new int[1]);
+
     /** Le texte d'une valeur, pour les messages (rien → texte vide). */
     static String text(Object v) {
         return switch (v) {
@@ -2848,12 +3068,23 @@ final class Engine {
                 yield sb.append("}").toString();
             }
             case List<?> l -> {
-                StringBuilder sb = new StringBuilder("[");
-                for (Object o : snapshot(l)) {
-                    if (sb.length() > 1) sb.append(", ");
-                    sb.append(o instanceof String s ? "\"" + s + "\"" : (o == null ? "rien" : text(o)));
+                // borné en taille et en profondeur : une liste qui se contient elle-même ne fait pas planter
+                if (TEXT_DEPTH.get()[0] > 8) yield "[…]";
+                TEXT_DEPTH.get()[0]++;
+                try {
+                    StringBuilder sb = new StringBuilder("[");
+                    for (Object o : snapshot(l)) {
+                        if (sb.length() > 1) sb.append(", ");
+                        if (sb.length() > 4000) {
+                            sb.append("…");
+                            break;
+                        }
+                        sb.append(o instanceof String s ? "\"" + s + "\"" : (o == null ? "rien" : text(o)));
+                    }
+                    yield sb.append("]").toString();
+                } finally {
+                    TEXT_DEPTH.get()[0]--;
                 }
-                yield sb.append("]").toString();
             }
             default -> String.valueOf(v);
         };

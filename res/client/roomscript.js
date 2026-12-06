@@ -1039,7 +1039,19 @@
         var p = { root: wrap, room: d.room, timer: null };
         if (ctx.ticks.length) p.timer = setInterval(function () { ctx.ticks.forEach(function (f) { f(); }); }, 250);
         panels[d.id] = p;
+        var ids = Object.keys(panels);
+        if (ids.length > 6) closePanel(ids[0]);
     }
+
+    // Échap ferme toujours le dernier panneau ouvert, même « fixe » ou « modal » : un script ne peut pas bloquer l'écran
+    window.addEventListener('keydown', function (e) {
+        if (e.code !== 'Escape') return;
+        var ids = Object.keys(panels);
+        if (!ids.length) return;
+        var last = ids[ids.length - 1];
+        send({ a: 'menu', id: last, i: 0, l: '' });
+        closePanel(last);
+    }, true);
 
     // --- voile, flash, secousse, bannière -----------------------------------------------------------
     var veilEl = null, veilKey = '', overlayVeilKey = '', bannerEl = null, bannerTimer = null;
@@ -1060,7 +1072,18 @@
         veilEl.style.opacity = v ? String(Math.max(0, Math.min(1, +v.o || 0))) : '0';
     }
 
+    // pas de stroboscope : un flash ou une secousse toutes les 0,4 s au plus (risque de crise d'épilepsie au-delà de
+    // 3 par seconde), et aucun si le joueur a demandé moins d'animations à son système
+    var lastFlash = 0, lastShake = 0;
+    function calme() {
+        try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+    }
+
     function flash(c, d) {
+        var now = performance.now();
+        if (now - lastFlash < 400 || calme()) return;
+        lastFlash = now;
+        d = Math.max(0.1, Math.min(5, +d || 0.5));
         var f = el('div', 'position:fixed;inset:0;z-index:41;pointer-events:none;opacity:.85;background:' + col(c, '#fff')
             + ';transition:opacity ' + (d || 0.5) + 's ease-out');
         document.body.appendChild(f);
@@ -1069,6 +1092,9 @@
     }
 
     function shake(force) {
+        var now = performance.now();
+        if (now - lastShake < 400 || calme()) return;
+        lastShake = now;
         injectStyles();
         var target = null, best = 0;
         if (!target) document.querySelectorAll('canvas').forEach(function (c) {
@@ -1542,6 +1568,7 @@
         var col = typeof d.c === 'string' && COLOR_OK.test(d.c) ? d.c : null;
         if (dur > 0) {
             // un émetteur : les particules sortent pendant « dur » secondes, en suivant la cible si elle bouge
+            if (emitters.length >= 50) emitters.shift();
             emitters.push({ src: src, e: d.e, col: col, until: performance.now() + Math.min(10, dur) * 1000, perFrame: n / (Math.min(10, dur) * 60), acc: 0, i: 0, n: n });
         } else {
             var a = pAnchor(src);
@@ -1707,8 +1734,13 @@
         return s;
     }
 
+    var kitWindow = 0, kitN = 0;
     function kit(nom, vol) {
         if (muted) return;
+        var now = performance.now();
+        if (now - kitWindow > 1000) { kitWindow = now; kitN = 0; }
+        if (++kitN > 15) return;
+        showSoundBtn();
         var ac = audioCtx();
         if (!ac) return;
         if (ac.state !== 'running') { blocked = true; showSoundBtn(); }
@@ -1772,7 +1804,7 @@
     var LIGHTS3 = { torche: ['#ff9a3c', 4.5], brasier: ['#ff7a2a', 6], portail: ['#b48cff', 4.5], orbe: ['#7fdcff', 3],
         boule_feu: ['#ff6a00', 3.5], levier_on: ['#5dff8a', 1.8], gardien: ['#ff3b3b', 3],
         cle: ['#ffd54a', 1.4], potion: ['#ff6b6b', 1.1], coffre: ['#ffe27a', 1.2], levier: ['#ff8a8a', 0.9] };
-    var kindCache = {};
+    var kindCache = {}, kindCacheN = 0;
 
     function kindOf(e) {
         if (typeof e !== 'string') return null;
@@ -1960,7 +1992,10 @@
     function kindImage(kc, t) {
         var f = Math.floor(t / 110) % 8;
         var key = kc.k + ':' + (kc.c || '') + ':' + f;
-        if (!kindCache[key]) kindCache[key] = drawKind(kc.k, kc.c, f, t);
+        if (!kindCache[key]) {
+            if (++kindCacheN > 400) { kindCache = {}; kindCacheN = 1; }   // borné : des milliers de couleurs ne remplissent pas la mémoire
+            kindCache[key] = drawKind(kc.k, kc.c, f, t);
+        }
         return kindCache[key];
     }
 
@@ -1995,7 +2030,7 @@
     // --- Doom sur la télé : le vrai moteur, dans une iframe isolée (sans accès à la page ni à la session) ----------
     // Le joueur aux commandes reçoit les touches ; ses commandes partent au serveur, qui les relaie aux spectateurs.
     var dm = null, dmIf = null, dmLbl = null, dmKey = '', dmHist = [], dmReady = false, dmLoop = false, dmKeys = {};
-    var DM_URL = /^\/[A-Za-z0-9_\/-]*\/$/;
+    var DM_URL = /^\/(?!\/)[A-Za-z0-9_\/-]*\/$/;
 
     function onDoom(d) {
         if (d.t === 'dmc') {
@@ -2083,6 +2118,7 @@
     window.addEventListener('keydown', function (e) {
         if (!dm || dm.role !== 'pilote' || !dmIf) return;
         var tg = e.target, ecrit = tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA') && tg.value;
+        if (ecrit) return;
         if (e.code === 'Escape') {
             e.preventDefault(); e.stopPropagation();
             send({ a: 'q3' });

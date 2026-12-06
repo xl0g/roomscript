@@ -47,6 +47,11 @@ final class Store {
     /** écritures en attente : "room:joueur:clé" → [room, joueur, clé, json ou null, nom du joueur] */
     private final ConcurrentHashMap<String, Object[]> pending = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Integer, Integer> rowCount = new ConcurrentHashMap<>();
+    /** les caractères gardés par room (toutes valeurs confondues) : 8 millions au plus */
+    private final ConcurrentHashMap<Integer, Long> roomChars = new ConcurrentHashMap<>();
+    static final long MAX_CHARS_PER_ROOM = 8_000_000L;
+    /** classement(…) relu au plus toutes les 2 s : « room:clé:n:sens » → [instant, résultat] */
+    private final ConcurrentHashMap<String, Object[]> rankCache = new ConcurrentHashMap<>();
 
     Store(Media.Db db) {
         this.db = db;
@@ -169,12 +174,37 @@ final class Store {
                 throw new ScriptError(line, "sauver : trop de données " + (player == 0 ? "pour la room" : "pour ce joueur") + " (" + max + " clés au plus)");
             if (!b.containsKey(n) && db != null && rows(room) >= MAX_ROWS_PER_ROOM)
                 throw new ScriptError(line, "sauver : la room a déjà " + MAX_ROWS_PER_ROOM + " données (« :script donnees effacer » pour tout effacer)");
+            if (db != null) {
+                String old = b.get(n);
+                long delta = json.length() - (old == null ? 0 : old.length());
+                if (delta > 0 && chars(room) + delta > MAX_CHARS_PER_ROOM)
+                    throw new ScriptError(line, "sauver : la room garde déjà trop de données (" + MAX_CHARS_PER_ROOM / 1_000_000
+                            + " millions de caractères au plus ; « :script donnees effacer » pour tout effacer)");
+                roomChars.merge(room, delta, Long::sum);
+            }
             if (!b.containsKey(n)) rowCount.merge(room, 1, Integer::sum);
             b.put(n, json);
         } else {
-            if (b.remove(n) != null) rowCount.merge(room, -1, Integer::sum);
+            String old = b.remove(n);
+            if (old != null) {
+                rowCount.merge(room, -1, Integer::sum);
+                if (db != null) roomChars.merge(room, (long) -old.length(), Long::sum);
+            }
         }
         if (db != null) pending.put(room + ":" + player + ":" + n, new Object[] {room, player, n, json, playerName == null ? "" : playerName});
+    }
+
+    private long chars(int room) {
+        return roomChars.computeIfAbsent(room, r -> {
+            try (Connection c = db.get(); PreparedStatement ps = c.prepareStatement("SELECT COALESCE(SUM(LENGTH(v)), 0) FROM roomscript_data WHERE room_id = ?")) {
+                ps.setInt(1, r);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? rs.getLong(1) : 0L;
+                }
+            } catch (Exception e) {
+                return 0L;
+            }
+        });
     }
 
     private int rows(int room) {
@@ -207,6 +237,13 @@ final class Store {
             for (Object[] row : rows.subList(0, Math.min(n, rows.size()))) out.add(pair(row[0], row[1]));
             return out;
         }
+        String ck = room + ":" + key + ":" + n + ":" + asc;
+        Object[] hit = rankCache.get(ck);
+        if (hit != null && System.currentTimeMillis() - (long) hit[0] < 2000) {
+            for (Object o : (List<?>) hit[1]) out.add(o instanceof List<?> l ? pair(l.get(0), l.get(1)) : o);
+            return out;
+        }
+        if (rankCache.size() > 2000) rankCache.clear();
         flush(room); // ce qui vient d'être sauvé compte
         try (Connection c = db.get();
                 PreparedStatement ps = c.prepareStatement("SELECT pname, num FROM roomscript_data WHERE room_id = ? AND k = ? AND player_id > 0 "
@@ -221,6 +258,7 @@ final class Store {
             LOGGER.error("RoomScript : classement", e);
             throw new ScriptError(line, "classement indisponible pour l'instant");
         }
+        rankCache.put(ck, new Object[] {System.currentTimeMillis(), new ArrayList<>(out)});
         return out;
     }
 
@@ -283,6 +321,7 @@ final class Store {
         flush(room);
         cache.remove(room);
         rowCount.remove(room);
+        roomChars.remove(room);
         if (db == null) return 0;
         try (Connection c = db.get(); PreparedStatement ps = c.prepareStatement("DELETE FROM roomscript_data WHERE room_id = ?")) {
             ps.setInt(1, room);
@@ -313,6 +352,7 @@ final class Store {
         flush(room);
         cache.remove(room);
         rowCount.remove(room);
+        roomChars.remove(room);
     }
 
     Map<String, Integer> debugSizes() {

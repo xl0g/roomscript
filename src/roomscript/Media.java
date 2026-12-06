@@ -63,7 +63,7 @@ final class Media {
     static final int MAX_SOUND = 2 * 1024 * 1024;
     static final int MAX_SIDE = 512;
     static final int MAX_GIF_KEPT = 1024 * 1024;
-    static final long MAX_PIXELS = 25_000_000L;
+    static final long MAX_PIXELS = 6_000_000L;   // ~24 Mo décodée : pas de « bombe » qui remplit la mémoire
     private static final long RETRY_FAILED_MS = 60_000;
     private static final long CACHE_BYTES = 48L * 1024 * 1024;
 
@@ -99,8 +99,16 @@ final class Media {
     private final ConcurrentHashMap<String, String> failedWhy = new ConcurrentHashMap<>();
     private final LinkedHashMap<String, byte[]> cache = new LinkedHashMap<>(16, 0.75f, true);
     private long cacheBytes;
-    private final ExecutorService pool = Executors.newFixedThreadPool(3, r -> {
-        Thread t = new Thread(r, "roomscript-media");
+    // 3 fils, et 200 demandes en attente au plus (au-delà, refusées tout de suite)
+    private final ExecutorService pool = new java.util.concurrent.ThreadPoolExecutor(3, 3, 0, java.util.concurrent.TimeUnit.MILLISECONDS,
+            new java.util.concurrent.ArrayBlockingQueue<>(200), r -> {
+                Thread t = new Thread(r, "roomscript-media");
+                t.setDaemon(true);
+                return t;
+            }, new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+    /** ferme un téléchargement trop lent (un site qui envoie goutte à goutte ne bloque pas un fil) */
+    private static final java.util.concurrent.ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "roomscript-media-watchdog");
         t.setDaemon(true);
         return t;
     });
@@ -108,6 +116,15 @@ final class Media {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(6))
             .build();
+
+    /** une tâche du pool ; si la file est pleine, un échec tout de suite plutôt qu'une exception chez l'appelant */
+    private <T> CompletableFuture<T> async(java.util.function.Supplier<T> task) {
+        try {
+            return CompletableFuture.supplyAsync(task, pool);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            return CompletableFuture.failedFuture(new IllegalStateException("trop de demandes d'images ou de sons en attente, réessaie plus tard"));
+        }
+    }
 
     // --- base de données ----------------------------------------------------------------------
     void init() {
@@ -194,7 +211,7 @@ final class Media {
             byte[] d = cache.get(m.hash());
             if (d != null) return CompletableFuture.completedFuture(d);
         }
-        return CompletableFuture.supplyAsync(() -> {
+        return async(() -> {
             try (Connection c = db.get();
                     PreparedStatement ps = c.prepareStatement("SELECT data FROM roomscript_media WHERE mkey = ?")) {
                 ps.setString(1, m.key());
@@ -211,7 +228,7 @@ final class Media {
             } catch (Exception e) {
                 throw new IllegalStateException(e.getMessage(), e);
             }
-        }, pool);
+        });
     }
 
     private void put(String hash, byte[] d) {
@@ -231,7 +248,7 @@ final class Media {
     /** Ajoute (ou remplace) « img:nom » / « son:nom » dans la bibliothèque. */
     CompletableFuture<Meta> addNamed(String kind, String name, String url, int userId, String userName) {
         String key = kind + ":" + name;
-        return CompletableFuture.supplyAsync(() -> {
+        return async(() -> {
             try {
                 Blob b = download(kind, url);
                 Meta m = new Meta(key, kind, b.mime(), sha256(b.data()), b.data().length, url, userName);
@@ -243,7 +260,7 @@ final class Media {
                 LOGGER.warn("RoomScript : média {} ({})", key, url, e);
                 throw new IllegalStateException("enregistrement impossible : " + e.getMessage());
             }
-        }, pool);
+        });
     }
 
     /** Une adresse vue dans un script : téléchargée une fois, en arrière-plan ; onError reçoit le message d'erreur. */
@@ -263,7 +280,7 @@ final class Media {
         if (when != null && System.currentTimeMillis() - when[0] < RETRY_FAILED_MS)
             return CompletableFuture.failedFuture(new IllegalStateException(failedWhy.getOrDefault(key, "indisponible")));
         return inflight.computeIfAbsent(key, k -> {
-            CompletableFuture<Meta> f = CompletableFuture.supplyAsync(() -> {
+            CompletableFuture<Meta> f = async(() -> {
                 try {
                     Blob b = download(kind, url);
                     Meta nm = new Meta(key, kind, b.mime(), sha256(b.data()), b.data().length, url, "");
@@ -280,7 +297,7 @@ final class Media {
                     failedWhy.put(key, "erreur : " + e.getMessage());
                     throw new IllegalStateException("erreur : " + e.getMessage());
                 }
-            }, pool);
+            });
             f.whenComplete((x, e) -> inflight.remove(key));
             return f;
         });
@@ -393,7 +410,19 @@ final class Media {
             }
             byte[] body;
             try (InputStream in = res.body()) {
-                body = readCapped(in, max);
+                java.util.concurrent.ScheduledFuture<?> kill = WATCHDOG.schedule(() -> {
+                    try {
+                        in.close();
+                    } catch (Exception ignored) {
+                    }
+                }, 20, java.util.concurrent.TimeUnit.SECONDS);
+                try {
+                    body = readCapped(in, max);
+                } catch (java.io.IOException e) {
+                    throw new MediaError("le site est trop lent ou a coupé la connexion");
+                } finally {
+                    kill.cancel(false);
+                }
             }
             return kind.equals("img") ? processImage(body) : processSound(body);
         }
@@ -427,7 +456,7 @@ final class Media {
                     throw new MediaError("format " + format + " non pris en charge (PNG, JPG ou GIF)");
                 w = r.getWidth(0);
                 h = r.getHeight(0);
-                if (w <= 0 || h <= 0 || (long) w * h > MAX_PIXELS || w > 8000 || h > 8000)
+                if (w <= 0 || h <= 0 || (long) w * h > MAX_PIXELS || w > 4096 || h > 4096)
                     throw new MediaError("image trop grande (" + w + "×" + h + ")");
                 if (format.equals("gif")) {
                     try {

@@ -123,6 +123,15 @@ final class Parser {
 
     /** Un bloc d'instructions jusqu'à « fin » ou « sinon » (non consommés). */
     private List<Stmt> block(int startLine, String what) {
+        if (++depth > MAX_DEPTH) throw err("script trop imbriqué (plus de " + MAX_DEPTH + " niveaux de parenthèses ou de blocs)");
+        try {
+            return block0(startLine, what);
+        } finally {
+            depth--;
+        }
+    }
+
+    private List<Stmt> block0(int startLine, String what) {
         endLine();
         skipNl();
         List<Stmt> out = new ArrayList<>();
@@ -406,7 +415,20 @@ final class Parser {
     }
 
     // --- expressions --------------------------------------------------------------------------
+    /** profondeur d'imbrication (expressions et blocs) : un script trop imbriqué est refusé, pas un plantage */
+    private int depth;
+    static final int MAX_DEPTH = 300;
+
     private Expr expr() {
+        if (++depth > MAX_DEPTH) throw err("script trop imbriqué (plus de " + MAX_DEPTH + " niveaux de parenthèses ou de blocs)");
+        try {
+            return expr0();
+        } finally {
+            depth--;
+        }
+    }
+
+    private Expr expr0() {
         Expr a = and();
         while (at("ou")) {
             int line = next().line();
@@ -425,6 +447,15 @@ final class Parser {
     }
 
     private Expr not() {
+        if (++depth > MAX_DEPTH) throw err("script trop imbriqué (plus de " + MAX_DEPTH + " niveaux)");
+        try {
+            return not0();
+        } finally {
+            depth--;
+        }
+    }
+
+    private Expr not0() {
         if (at("non")) {
             int line = next().line();
             return new Un(line, "non", not());
@@ -470,6 +501,15 @@ final class Parser {
     }
 
     private Expr unary() {
+        if (++depth > MAX_DEPTH) throw err("script trop imbriqué (plus de " + MAX_DEPTH + " niveaux)");
+        try {
+            return unary0();
+        } finally {
+            depth--;
+        }
+    }
+
+    private Expr unary0() {
         if (at("-")) {
             int line = next().line();
             return new Un(line, "-", unary());

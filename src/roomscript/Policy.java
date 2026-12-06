@@ -120,7 +120,13 @@ final class Policy {
     }
 
     /** La permission d'un rang, lue en base (le rang peut appartenir à un joueur hors ligne). */
+    private volatile long permLoadedAt = System.currentTimeMillis();
+
     boolean rankAllows(int rank, String key) {
+        if (System.currentTimeMillis() - permLoadedAt > 60_000) {   // une permission retirée compte au bout d'une minute
+            permCache.clear();
+            permLoadedAt = System.currentTimeMillis();
+        }
         return permCache.computeIfAbsent(rank, r -> new ConcurrentHashMap<>()).computeIfAbsent(key, k -> {
             try (Connection c = Emulator.getDatabase().getDataSource().getConnection();
                     PreparedStatement ps = c.prepareStatement("SELECT * FROM permission_definitions WHERE permission_key = ?")) {

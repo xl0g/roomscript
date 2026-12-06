@@ -80,6 +80,14 @@ final class Values {
 
     /** Un rectangle de cases. */
     record Zone(int x1, int y1, int x2, int y2) {
+        /** une room fait au plus 256 cases de côté : une zone plus grande est ramenée à la room (pas de boucle géante) */
+        Zone {
+            x1 = Math.max(-1, Math.min(256, x1));
+            y1 = Math.max(-1, Math.min(256, y1));
+            x2 = Math.max(-1, Math.min(256, x2));
+            y2 = Math.max(-1, Math.min(256, y2));
+        }
+
         boolean contains(int x, int y) {
             return x >= Math.min(x1, x2) && x <= Math.max(x1, x2) && y >= Math.min(y1, y2) && y <= Math.max(y1, y2);
         }

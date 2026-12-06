@@ -61,6 +61,21 @@ final class Fresque {
             logNom.add(nom);
         }
 
+        /** la même toile à une autre taille (les pixels hors du nouveau cadre restent en base, pas dans cette copie) */
+        synchronized F recadrer(int nw, int nh) {
+            F n = new F(item, nw, nh);
+            n.cle = cle;
+            n.pente = pente;
+            n.marges = marges;
+            n.delai = delai;
+            for (int i = 0; i < logNom.size(); i++) {
+                int x = Integer.parseInt(log.substring(i * 5, i * 5 + 2), 16), y = Integer.parseInt(log.substring(i * 5 + 2, i * 5 + 4), 16);
+                int c = Character.digit(log.charAt(i * 5 + 4), 16);
+                if (x < nw && y < nh) n.poser(x, y, c, logNom.get(i));
+            }
+            return n;
+        }
+
         synchronized int couleur(int x, int y) {
             return px[y * w + x];
         }

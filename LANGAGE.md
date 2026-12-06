@@ -27,7 +27,7 @@ Dans le script : `#piege` = la liste des furnis nommés piege.
 Cibles : `#tag`, `case(x, y)`, `zone(x1, y1, x2, y2)`, `"type_de_furni"`, une liste `[ … ]`, une variable.
 
 ## Actions
-`dire "…"` (bulle pour le joueur, ou `dire j, "…"`), `annoncer "…"` (toute la room), `parler "…"` (à voix haute),
+`dire "…"` (bulle pour le joueur, ou `dire j, "…"`), `annoncer "…"` (toute la room), `parler bot, "…"` (un bot le dit à voix haute),
 `tp CIBLE`, `effet N` (0 = aucun), `geler`, `liberer`, `expulser`, `basculer CIBLE`, `etat CIBLE, N`,
 `deplacer FURNI, x, y [, rot]`, `log valeur` (console de l'éditeur).
 Le joueur visé est `moi` par défaut ; on peut en donner un autre (ou une liste, ex. `tp joueurs, #depart`).
