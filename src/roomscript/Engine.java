@@ -762,7 +762,7 @@ final class Engine {
                         return costumes.get(p.id());
                     }
                     case "en3d" -> {
-                        return m3.pos.containsKey(p.id());
+                        return m3.pos.containsKey(p.id()) || (doomSession != 0 && doomPilot == p.id());
                     }
                     case "x3d", "y3d", "angle3d" -> {
                         double[] q = m3.pos.get(p.id());
@@ -1007,6 +1007,10 @@ final class Engine {
         }
         if (cmd.name().equals("supprimer") && !a.isEmpty() && a.get(0) instanceof Obj3d o3) {
             m3.supprime(o3.id());
+            return;
+        }
+        if (cmd.name().equals("doom")) {
+            doomCommand(a, line);
             return;
         }
         if (Set.of("monde3d", "vue3d", "deplacer3d", "mur3d", "ecran3d").contains(cmd.name())) {
@@ -1392,12 +1396,16 @@ final class Engine {
                 if (t == null) {
                     screen3d = null;
                     m3.spectateurs = false;
+                    if (doomOn) {
+                        doomOn = false;
+                        finDoom();
+                        envoyerDoomTous();
+                    }
                     overlayChanged();
                     return;
                 }
                 if (!(t instanceof Furni f))
                     throw new ScriptError(line, "ecran3d un_furni [, {haut: 0.1, bas: 0.1, gauche: 0.1, droite: 0.1, pente: \"g\"|\"d\"|\"aucune\"}]  ou  ecran3d rien");
-                if (m3.cases == null) throw new ScriptError(line, "ecran3d : il faut d'abord un monde3d {carte: …}");
                 int cat = 10;
                 String pente = "";
                 if (room != null) {
@@ -1596,7 +1604,161 @@ final class Engine {
         int uid = u.getUserInfo().getId();
         boolean etait = m3.pos.containsKey(uid);
         m3.oublier(uid);
+        if (doomSession != 0 && doomPilot == uid) {
+            etait = true;
+            finDoom();
+            envoyerDoomTous();
+        }
         if (etait && hasHandler(Kind.QUITTE3D)) fire(Kind.QUITTE3D, u, Map.of(), null);
+    }
+
+    // --- Doom sur la télé : le vrai moteur (Chocolate Doom + Freedoom), dessiné par chaque client --------------
+    // Le joueur aux commandes envoie ses commandes (une par tic, 35 par seconde) ; le serveur les garde et les relaie :
+    // Doom est déterministe, donc chaque spectateur rejoue exactement la même partie sur sa télé.
+    static final String DOOM_URL = "/client/roomscript-doom/";
+    static final int DOOM_MAX_TICS = 35 * 60 * 30;          // 30 minutes de partie au plus
+    private static final AtomicInteger DOOM_SEQ = new AtomicInteger((int) (System.currentTimeMillis() / 1000 % 1_000_000));
+    private static final java.util.regex.Pattern DOOM_HEX = java.util.regex.Pattern.compile("([0-9a-f]{10}){1,140}");
+    volatile boolean doomOn;
+    volatile int doomSession, doomPilot;
+    volatile int doomEpisode = 1, doomMap = 1, doomSkill = 3;
+    private final StringBuilder doomCmds = new StringBuilder();
+    private long doomStart;
+
+    private void doomCommand(List<Object> a, int line) {
+        Object t = a.isEmpty() ? null : a.get(0);
+        if (t instanceof List<?> l) t = l.isEmpty() ? null : l.get(0);
+        if (t == null || Boolean.FALSE.equals(t)) {
+            doomOn = false;
+            finDoom();
+            envoyerDoomTous();
+            return;
+        }
+        if (screen3d == null && room != null) throw new ScriptError(line, "doom : il faut d'abord une télé :  ecran3d furnis(\"ads_mtv_bigtv\")");
+        if (Boolean.TRUE.equals(t)) {
+            doomOn = true;
+            finDoom();
+            envoyerDoomTous();
+            return;
+        }
+        if (!(t instanceof Player p))
+            throw new ScriptError(line, "doom j [, {carte: \"E1M1\", niveau: 3}]  (une partie)  ·  doom vrai  (la télé montre Doom)  ·  doom rien");
+        int ep = 1, map = 1, sk = 3;
+        if (a.size() > 1 && a.get(1) instanceof Values.Dict d) {
+            Object c = d.get("carte");
+            if (c != null) {
+                var m = java.util.regex.Pattern.compile("(?i)e([1-4])m([1-9])").matcher(text(c));
+                if (!m.matches()) throw new ScriptError(line, "doom : la carte s'écrit « E1M1 » (épisodes 1 à 4, cartes 1 à 9)");
+                ep = Integer.parseInt(m.group(1));
+                map = Integer.parseInt(m.group(2));
+            }
+            Object n = d.get("niveau");
+            if (n != null) sk = (int) clamp(num(n, line), 1, 5);
+        } else if (a.size() > 1) throw new ScriptError(line, "doom : les réglages sont un dictionnaire, ex. {carte: \"E1M1\", niveau: 3}");
+        if (room != null && room.getUser(p.id()) == null) return;
+        synchronized (doomCmds) {
+            doomCmds.setLength(0);
+            doomOn = true;
+            doomEpisode = ep;
+            doomMap = map;
+            doomSkill = sk;
+            doomPilot = p.id();
+            doomStart = System.currentTimeMillis();
+            doomSession = DOOM_SEQ.incrementAndGet();
+        }
+        envoyerDoomTous();
+    }
+
+    /** La partie en cours s'arrête (la télé revient à Doom qui tourne tout seul, ou s'éteint). */
+    void finDoom() {
+        synchronized (doomCmds) {
+            doomSession = 0;
+            doomPilot = 0;
+            doomCmds.setLength(0);
+        }
+    }
+
+    private JsonObject doomMsg(int uid) {
+        JsonObject o = new JsonObject();
+        o.addProperty("t", "doom");
+        o.addProperty("room", roomId);
+        o.addProperty("on", doomOn);
+        o.addProperty("url", DOOM_URL);
+        int s = doomSession;
+        o.addProperty("s", s);
+        if (s != 0) {
+            o.addProperty("role", doomPilot == uid ? "pilote" : "spect");
+            o.addProperty("ep", doomEpisode);
+            o.addProperty("map", doomMap);
+            o.addProperty("sk", doomSkill);
+            User pu = room == null ? null : room.getUser(doomPilot);
+            if (pu != null) o.addProperty("n", pu.getUserInfo().getUsername());
+        }
+        return o;
+    }
+
+    /** L'état de Doom à un joueur (en entrant dans la room), avec les commandes déjà jouées s'il regarde. */
+    void envoyerDoom(User u) {
+        if (room == null || (!doomOn && doomSession == 0)) return;
+        int uid = u.getUserInfo().getId();
+        plugin.sendRaw(u, doomMsg(uid).toString());
+        String hist;
+        int s;
+        synchronized (doomCmds) {
+            s = doomSession;
+            hist = s != 0 && doomPilot != uid ? doomCmds.toString() : "";
+        }
+        for (int i = 0; i < hist.length(); i += 14_000) {
+            JsonObject o = new JsonObject();
+            o.addProperty("t", "dmc");
+            o.addProperty("room", roomId);
+            o.addProperty("s", s);
+            o.addProperty("i", i / 10);
+            o.addProperty("c", hist.substring(i, Math.min(hist.length(), i + 14_000)));
+            plugin.sendRaw(u, o.toString());
+        }
+    }
+
+    void envoyerDoomTous() {
+        if (room == null) return;
+        for (User u : room.getCurrentUsers().values()) plugin.sendRaw(u, doomMsg(u.getUserInfo().getId()).toString());
+    }
+
+    /** Les commandes du joueur aux commandes (vérifiées : c'est bien lui, dans l'ordre, pas plus vite que le jeu). */
+    void onDoomCmds(User u, int s, int i, String c) {
+        if (room == null || c == null || !DOOM_HEX.matcher(c).matches()) return;
+        int uid = u.getUserInfo().getId();
+        String out;
+        int at;
+        boolean trop = false;
+        synchronized (doomCmds) {
+            if (s == 0 || s != doomSession || uid != doomPilot) return;
+            int have = doomCmds.length() / 10;
+            if (i > have || i < 0) return;                   // un trou : on attend la suite
+            int skip = have - i;                              // déjà reçues (renvoi)
+            if (skip * 10 >= c.length()) return;
+            out = c.substring(skip * 10);
+            at = have;
+            int n = out.length() / 10;
+            long permis = (System.currentTimeMillis() - doomStart) * 35 / 1000 + 175;
+            if (have + n > DOOM_MAX_TICS || have + n > permis) trop = true;
+            else doomCmds.append(out);
+        }
+        if (trop) {
+            plugin.log(roomId, "warn", "Doom : partie arrêtée (trop longue ou commandes trop rapides) pour " + u.getUserInfo().getUsername());
+            finDoom();
+            envoyerDoomTous();
+            if (hasHandler(Kind.QUITTE3D)) fire(Kind.QUITTE3D, u, Map.of(), null);
+            return;
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("t", "dmc");
+        o.addProperty("room", roomId);
+        o.addProperty("s", s);
+        o.addProperty("i", at);
+        o.addProperty("c", out);
+        String msg = o.toString();
+        for (User v : room.getCurrentUsers().values()) if (v.getUserInfo().getId() != uid) plugin.sendRaw(v, msg);
     }
 
     /** L'écran du jeu 3D sur un furni de la room (ecran3d) : null = dans une fenêtre. */
@@ -1965,6 +2127,10 @@ final class Engine {
     void forgetPlayer(int uid) {
         costumes.remove(uid);
         m3.oublier(uid);
+        if (doomSession != 0 && doomPilot == uid) {
+            finDoom();
+            envoyerDoomTous();
+        }
         spriteSent.remove(uid);
         lastTileClick.remove(uid);
         lastSpriteClick.remove(uid);

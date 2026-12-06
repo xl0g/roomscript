@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<!-- Doom dans la télé d'une room RoomScript. Chargé dans une iframe isolée (sandbox="allow-scripts") : aucun accès
+     à la page de l'hôtel, à la session ni aux cookies ; il ne parle à la page que par postMessage. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:">
+<title>Doom</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100% !important; height: 100% !important; image-rendering: pixelated; }
+  #st { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #e23; background: #000;
+        font: bold 7vh Arial, sans-serif; text-shadow: 0 0 6px #f40; text-align: center; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
+<div id="st">DOOM<br><span id="pc" style="font-size:4vh;color:#fa3">chargement…</span></div>
+<script src="doom.js"></script>
+<script src="websockets-doom.js"></script>
+</body>
+</html>

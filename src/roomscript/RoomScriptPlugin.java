@@ -478,6 +478,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             e.spriteSnapshot(u);
             e.sendCostumes(u);
             e.envoyer3d(u);
+            e.envoyerDoom(u);
             e.onEnter(u);
         }, 1000, TimeUnit.MILLISECONDS);
     }
@@ -704,6 +705,15 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
                 if (a.equals("p3")) e.monde3d().position(u, in.get("x").getAsDouble(), in.get("y").getAsDouble(), in.get("an").getAsDouble());
                 else if (a.equals("tir")) e.onTir(u);
                 else e.onQuitter3d(u);
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        if (a.equals("dm")) {
+            // Doom : les commandes du joueur aux commandes (vérifiées par le moteur du script)
+            Engine e = engines.get(room.getId());
+            try {
+                if (e != null && in.has("c")) e.onDoomCmds(u, in.get("s").getAsInt(), in.get("i").getAsInt(), in.get("c").getAsString());
             } catch (Exception ignored) {
             }
             return;

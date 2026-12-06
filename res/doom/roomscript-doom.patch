@@ -1,0 +1,125 @@
+diff --git a/configure.ac b/configure.ac
+index ae1320b..f9393b3 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -115,7 +115,7 @@ AS_IF([test "x$with_libpng" != xno], [
+ 
+ # TODO: We currently link everything against libraries that don't need it.
+ # Use the specific library CFLAGS/LIBS variables instead of setting them here.
+-EMFLAGS="-gsource-map -s INVOKE_RUN=1 -s USE_SDL=2 -s USE_SDL_MIXER=2 -s LEGACY_GL_EMULATION=0 -s USE_SDL_NET=2 -s ASSERTIONS=0 -s WASM=1 -s ALLOW_MEMORY_GROWTH=0 -s FORCE_FILESYSTEM=1 -s EXTRA_EXPORTED_RUNTIME_METHODS=[['FS','ccall']] -s SAFE_HEAP=1 -s EXIT_RUNTIME=1 -s STACK_OVERFLOW_CHECK=1 -s PROXY_POSIX_SOCKETS=0 -s USE_PTHREADS=0 -s PROXY_TO_PTHREAD=0 -s TOTAL_MEMORY=64MB -s ERROR_ON_UNDEFINED_SYMBOLS=0 -s ASYNCIFY -O3 --source-map-base /"
++EMFLAGS="-s INVOKE_RUN=0 -s USE_SDL=2 -s USE_SDL_MIXER=2 -s USE_SDL_NET=2 -s ASSERTIONS=0 -s WASM=1 -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=134217728 -s FORCE_FILESYSTEM=1 -s EXPORTED_RUNTIME_METHODS=['FS','ccall','callMain','HEAP32'] -s EXIT_RUNTIME=0 -s ASYNCIFY -s ASYNCIFY_STACK_SIZE=1048576 -s STACK_SIZE=8388608 -s ERROR_ON_UNDEFINED_SYMBOLS=0 -s ENVIRONMENT=web -O3"
+ 
+ CFLAGS="$CFLAGS $SDL_CFLAGS ${SAMPLERATE_CFLAGS:-} ${PNG_CFLAGS:-} $EMFLAGS"
+ LDFLAGS="$LDFLAGS $SDL_LIBS ${SAMPLERATE_LIBS:-} ${PNG_LIBS:-} $EMFLAGS -lwebsocket.js"
+diff --git a/src/d_loop.c b/src/d_loop.c
+index e5f3a3c..0c512e4 100644
+--- a/src/d_loop.c
++++ b/src/d_loop.c
+@@ -141,6 +141,31 @@ static int GetAdjustedTime(void)
+     return (time_ms * TICRATE) / 1000;
+ }
+ 
++// --- RoomScript : la partie sur la télé d'une room Habbo ------------------------------------------
++// mode 1 (« -rspilote ») : le joueur aux commandes ; chaque commande construite est donnée à la page (rsEmit).
++// mode 2 (« -rsspect ») : un spectateur ; les commandes viennent de la page (rsNext), une par tic, dans l'ordre :
++// Doom étant déterministe, la partie est exactement la même. Sans commande disponible, le jeu attend.
++#include <emscripten.h>
++static int rs_mode = -1;
++
++static int RS_Mode(void)
++{
++    if (rs_mode < 0) rs_mode = M_ParmExists("-rspilote") ? 1 : M_ParmExists("-rsspect") ? 2 : 0;
++    return rs_mode;
++}
++
++EMSCRIPTEN_KEEPALIVE void rs_key(int key, int down)
++{
++    event_t ev;
++    if (RS_Mode() == 2) return;
++    memset(&ev, 0, sizeof(ev));
++    ev.type = down ? ev_keydown : ev_keyup;
++    ev.data1 = key;
++    ev.data2 = key < 128 ? key : 0;
++    ev.data3 = key < 128 ? key : 0;
++    D_PostEvent(&ev);
++}
++
+ static boolean BuildNewTic(void)
+ {
+     int gameticdiv;
+@@ -165,7 +190,7 @@ static boolean BuildNewTic(void)
+         // If playing single player, do not allow tics to buffer
+         // up very far
+ 
+-        if (!net_client_connected && maketic - gameticdiv > 2) return false;
++        if (!net_client_connected && maketic - gameticdiv > (RS_Mode() == 2 ? 40 : 2)) return false;
+ 
+         // Never go more than ~200ms ahead
+ 
+@@ -177,7 +202,21 @@ static boolean BuildNewTic(void)
+ 
+     // printf ("mk:%i ",maketic);
+     memset(&cmd, 0, sizeof(ticcmd_t));
+-    loop_interface->BuildTiccmd(&cmd, maketic);
++    if (RS_Mode() == 2) {
++        int v[4];
++        if (!EM_ASM_INT({ return Module.rsNext ? Module.rsNext($0) : 0; }, v)) return false;
++        cmd.forwardmove = (signed char) v[0];
++        cmd.sidemove = (signed char) v[1];
++        cmd.angleturn = (short) v[2];
++        cmd.buttons = (byte) v[3];
++    }
++    else {
++        loop_interface->BuildTiccmd(&cmd, maketic);
++        cmd.chatchar = 0;
++        if (RS_Mode() == 1) {
++            EM_ASM({ if (Module.rsEmit) Module.rsEmit($0, $1, $2, $3); }, cmd.forwardmove, cmd.sidemove, cmd.angleturn, cmd.buttons);
++        }
++    }
+ 
+     if (net_client_connected) {
+         NET_CL_SendTiccmd(&cmd, maketic);
+@@ -231,6 +270,12 @@ void NetUpdate(void)
+ 
+     // build new ticcmds for console player
+ 
++    if (RS_Mode() == 2) {
++        // en retard sur le joueur : on rattrape (jusqu'à 3 tics de plus par tic, sans geler l'affichage)
++        int q = EM_ASM_INT({ return Module.rsQueued ? Module.rsQueued() : 0; });
++        if (q > 8) newtics += q > 200 ? 20 : q > 40 ? 6 : 2;
++    }
++
+     for (i = 0; i < newtics; i++) {
+         if (!BuildNewTic()) {
+             break;
+diff --git a/src/doomtype.h b/src/doomtype.h
+index 9947a07..acec027 100644
+--- a/src/doomtype.h
++++ b/src/doomtype.h
+@@ -100,21 +100,11 @@
+ 
+ #include <inttypes.h>
+ 
+-#if defined(__cplusplus) || defined(__bool_true_false_are_defined)
+-
+-// Use builtin bool type with C++.
+-
+-typedef bool boolean;
+-
+-#else
+-
+-typedef enum 
+-{
+-    false, 
+-    true
+-} boolean;
+-
+-#endif
++// RoomScript : un boolean de la même taille partout (un int, comme l'enum de Doom ; le code y range parfois -1).
++// Avant, les fichiers qui incluaient <stdbool.h> (les en-têtes d'Emscripten) voyaient un boolean d'un octet et les
++// autres un enum de quatre : les tableaux de boolean (playeringame…) chevauchaient leurs voisins.
++#include <stdbool.h>
++typedef int boolean;
+ 
+ typedef uint8_t byte;
+ typedef uint8_t pixel_t;

@@ -14,7 +14,7 @@ final class Parser {
     static final Set<String> COMMANDS = Set.of("dire", "annoncer", "tp", "teleporter", "effet", "geler", "liberer",
             "expulser", "basculer", "etat", "deplacer", "log", "afficher", "parler", "marcher", "supprimer", "barre",
             "hud", "etiquette", "projectile", "menu", "verifier", "panneau", "voile", "flash", "secouer", "banniere", "son",
-            "musique", "marcher_au_clic", "costume", "particules", "meteo", "monde3d", "vue3d", "deplacer3d", "mur3d", "ecran3d", "obscurite", "lumiere");
+            "musique", "marcher_au_clic", "costume", "particules", "meteo", "monde3d", "vue3d", "deplacer3d", "mur3d", "ecran3d", "doom", "obscurite", "lumiere");
     static final Set<String> RESERVED = Set.of("quand", "fin", "si", "alors", "sinon", "tant", "faire", "pour",
             "chaque", "dans", "repeter", "fois", "attendre", "stop", "sortir", "retour", "et", "ou", "non", "vrai",
             "faux", "rien", "local", "fonction");

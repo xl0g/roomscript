@@ -157,6 +157,10 @@ tourner), Espace tire, Échap le fait sortir. Réglages : `ecran3d tele, {haut: 
 (marges en part de la taille du furni ; `pente: "g"|"d"|"aucune"` pour l'inclinaison, sinon celle du mur) ; `ecran3d rien`.
 `j.assis` : vrai si le joueur est assis (canapé, chaise…). `marcher_au_clic j, faux` le fige pendant la partie.
 `quand quitte vue3d` … `fin` : le joueur est sorti lui-même de la 3D (Échap ou ✖). Exemple : `examples/salon_tele.rs`.
+**Le vrai DOOM sur la télé** (si l'hôtel héberge le jeu, voir `res/doom/README.md`) : `doom vrai` (la télé passe les démos),
+`doom j` ou `doom j, {carte: "E1M1", niveau: 3}` (j joue ; toute la room regarde la même partie), `doom rien` (éteint).
+Il faut d'abord `ecran3d`. Pendant sa partie `j.en3d` est vrai ; Échap le fait sortir (`quand quitte vue3d`). Touches :
+flèches, Espace tirer, Maj ouvrir, 1-7 armes. Exemple : `examples/salon_doom.rs`.
 
 ### Looks, clones, costumes
 `j.look` : le look d'un joueur (ou d'un bot). `creer_bot("Clone de {j.nom}", j.look, case)` : un bot habillé comme lui

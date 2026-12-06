@@ -1237,6 +1237,7 @@
     function resetFx(room) {
         sprClear();
         setDark(null, []);
+        onDoom({ t: 'doom', on: false, s: 0 });
         setScreen3(null);
         fermer3();
         w3 = null;
@@ -2186,15 +2187,124 @@
         var m = e && Array.isArray(e.m) && e.m.length === 4 ? e.m.map(function (v) { return Math.max(0, Math.min(0.45, +v || 0)); }) : [0.08, 0.08, 0.08, 0.08];
         scr3 = e && /^(10|20):\d+$/.test(String(e.k)) ? { k: String(e.k), m: m, p: e.p === 'g' || e.p === 'd' ? e.p : '' } : null;
         if (tv3) { tv3.remove(); tvHint3.remove(); tv3 = tvHint3 = null; c3 = null; }
+        dmFermer();
         if (scr3) {
             if (win3) { win3.remove(); win3 = null; c3 = null; }
             if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (er) { /* rien */ } }
             creerTele3();
-            demarrer3();
+            if (dm && dm.on) dmOuvrir(); else demarrer3();
         } else if (v3.on) {
             ouvrir3();
         }
     }
+
+    // --- Doom sur la télé : le vrai moteur, dans une iframe isolée (sans accès à la page ni à la session) ----------
+    // Le joueur aux commandes reçoit les touches ; ses commandes partent au serveur, qui les relaie aux spectateurs.
+    var dm = null, dmIf = null, dmLbl = null, dmKey = '', dmHist = [], dmReady = false, dmLoop = false, dmKeys = {};
+    var DM_URL = /^\/[A-Za-z0-9_\/-]*\/$/;
+
+    function onDoom(d) {
+        if (d.t === 'dmc') {
+            if (!dm || d.s !== dm.s || dm.role !== 'spect' || typeof d.c !== 'string') return;
+            dmHist.push({ i: +d.i, c: d.c });
+            if (dmIf && dmReady) dmIf.contentWindow.postMessage({ t: 'cmds', i: +d.i, c: d.c }, '*');
+            return;
+        }
+        var on = !!d.on && DM_URL.test(String(d.url || ''));
+        dm = on ? { on: true, s: +d.s || 0, role: d.s ? (d.role === 'pilote' ? 'pilote' : 'spect') : '', ep: +d.ep || 1, map: +d.map || 1,
+            sk: +d.sk || 3, n: String(d.n || ''), url: String(d.url) } : null;
+        var key = dm ? [dm.url, dm.s, dm.role, dm.ep, dm.map, dm.sk].join('|') : '';
+        if (key !== dmKey) {
+            dmKey = key;
+            dmHist = [];
+            dmFermer();
+            if (dm && scr3 && tv3) dmOuvrir();
+        }
+        if (!dm && scr3 && tv3) { c3.style.display = 'block'; demarrer3(); }
+        dmLabel();
+    }
+
+    function dmOuvrir() {
+        if (!dm || !tv3) return;
+        dmFermer();
+        c3.style.display = 'none';
+        dmReady = false;
+        dmIf = document.createElement('iframe');
+        dmIf.setAttribute('sandbox', 'allow-scripts');
+        dmIf.setAttribute('allow', 'autoplay');
+        dmIf.setAttribute('referrerpolicy', 'no-referrer');
+        dmIf.style.cssText = 'position:absolute;border:0;background:#000;pointer-events:none;box-shadow:0 0 14px rgba(255,80,40,.45)';
+        var mode = dm.s ? dm.role : 'demo';
+        dmIf.src = dm.url + 'index.html#mode=' + mode + '&ep=' + dm.ep + '&map=' + dm.map + '&sk=' + dm.sk + '&s=' + dm.s;
+        dmLbl = el('div', 'position:absolute;height:1.6em;display:flex;align-items:center;justify-content:center;pointer-events:none;'
+            + 'font:bold 11px Ubuntu,Arial,sans-serif;color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;overflow:hidden');
+        tv3.append(dmIf, dmLbl);
+        dmLabel();
+        if (!dmLoop) { dmLoop = true; requestAnimationFrame(dmFrame); }
+    }
+
+    function dmFermer() {
+        dmRelacher();
+        if (dmIf) dmIf.remove();
+        if (dmLbl) dmLbl.remove();
+        dmIf = dmLbl = null;
+        dmReady = false;
+    }
+
+    function dmLabel() {
+        if (!dmLbl || !dm) return;
+        dmLbl.textContent = dm.role === 'pilote' ? '' : dm.s ? '🎮 ' + (dm.n || 'Un joueur') + ' joue à DOOM' : '🛋 Assieds-toi pour jouer à DOOM';
+        dmLbl.style.background = dmLbl.textContent ? 'rgba(0,0,0,.45)' : 'transparent';
+    }
+
+    function dmFrame() {
+        if (!dmIf || !dm || !scr3) { dmLoop = false; return; }
+        placerTele3();
+        requestAnimationFrame(dmFrame);
+    }
+
+    window.addEventListener('message', function (e) {
+        if (!dmIf || e.source !== dmIf.contentWindow) return;
+        var d = e.data;
+        if (!d || typeof d !== 'object') return;
+        if (d.t === 'ready') {
+            dmReady = true;
+            dmHist.forEach(function (h) { dmIf.contentWindow.postMessage({ t: 'cmds', i: h.i, c: h.c }, '*'); });
+        } else if (d.t === 'cmds' && dm && dm.s && dm.role === 'pilote' && typeof d.c === 'string' && /^([0-9a-f]{10}){1,140}$/.test(d.c)) {
+            send({ a: 'dm', s: dm.s, i: +d.i, c: d.c });
+        }
+    });
+
+    // les touches de Doom (codes du moteur) : flèches, tir, ouvrir, armes
+    var DM_CODES = { ArrowLeft: 0xac, ArrowUp: 0xad, ArrowRight: 0xae, ArrowDown: 0xaf, Space: 0x9d, ShiftLeft: 32, ShiftRight: 32,
+        Digit1: 49, Digit2: 50, Digit3: 51, Digit4: 52, Digit5: 53, Digit6: 54, Digit7: 55 };
+    function dmTouche(code, down) {
+        if (!dmIf || !dmReady) return;
+        if (down && dmKeys[code]) return;
+        dmKeys[code] = down;
+        dmIf.contentWindow.postMessage({ t: 'key', k: DM_CODES[code], d: down }, '*');
+    }
+    function dmRelacher() {
+        Object.keys(dmKeys).forEach(function (c) { if (dmKeys[c]) dmTouche(c, false); });
+        dmKeys = {};
+    }
+    window.addEventListener('keydown', function (e) {
+        if (!dm || dm.role !== 'pilote' || !dmIf) return;
+        var tg = e.target, ecrit = tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA') && tg.value;
+        if (e.code === 'Escape') {
+            e.preventDefault(); e.stopPropagation();
+            send({ a: 'q3' });
+            return;
+        }
+        if (!DM_CODES[e.code]) return;
+        if ((e.code === 'Space' || e.code.indexOf('Digit') === 0 || e.code.indexOf('Shift') === 0) && ecrit) return;
+        e.preventDefault(); e.stopPropagation();
+        dmTouche(e.code, true);
+    }, true);
+    window.addEventListener('keyup', function (e) {
+        if (dm && dm.role === 'pilote' && DM_CODES[e.code] && dmKeys[e.code]) dmTouche(e.code, false);
+    }, true);
+    window.addEventListener('blur', dmRelacher);
 
     function creerTele3() {
         if (tv3 && document.body.contains(tv3)) return;
@@ -2210,9 +2320,9 @@
 
     // l'écran suit le furni (zoom, déplacement de la vue) ; sur un mur, il penche comme le mur
     function placerTele3() {
-        if (!tv3 || !c3 || !w3) return null;
+        if (!tv3 || !c3) return null;
         var p = scr3.k.split(':'), r = null;
-        try { r = api.getRoomEngine().getRoomObjectBoundingRectangle(w3.room, +p[1], +p[0], 1); } catch (e) { r = null; }
+        try { r = api.getRoomEngine().getRoomObjectBoundingRectangle(currentRoomId(), +p[1], +p[0], 1); } catch (e) { r = null; }
         if (!r || !(r.width > 6) || !(r.height > 6)) {
             tv3.style.display = 'none';
             tvHint3.style.display = 'none';
@@ -2232,7 +2342,15 @@
         c3.style.top = (m[0] * 100) + '%';
         c3.style.width = ((1 - m[1] - m[3]) * 100) + '%';
         c3.style.height = ((1 - m[0] - m[2]) * 100) + '%';
-        if (v3.on) {
+        if (dmIf) {
+            dmIf.style.left = c3.style.left; dmIf.style.top = c3.style.top;
+            dmIf.style.width = c3.style.width; dmIf.style.height = c3.style.height;
+            dmLbl.style.left = c3.style.left; dmLbl.style.width = c3.style.width;
+            dmLbl.style.top = 'calc(' + c3.style.top + ' + ' + c3.style.height + ' - 1.6em)';
+        }
+        if (v3.on || (dm && dm.role === 'pilote')) {
+            tvHint3.textContent = dm && dm.role === 'pilote' ? '⬆ ⬇ ⬅ ➡ bouger  ·  Espace : tirer  ·  Maj : ouvrir  ·  1-7 : armes  ·  Échap : se lever'
+                : '⬆ ⬇ ⬅ ➡ jouer  ·  Espace : tirer  ·  Échap : se lever';
             tvHint3.style.display = 'block';
             tvHint3.style.left = Math.round(r.x + r.width / 2) + 'px';
             tvHint3.style.top = Math.round(r.y + r.height + 6) + 'px';
@@ -2433,6 +2551,7 @@
     }
 
     function frame3(now) {
+        if (dm && dm.on) { c3Loop = false; return; }   // la télé montre Doom
         if (!(v3.on || scr3) || !w3 || !c3 || currentRoomId() !== w3.room) {
             c3Loop = false;
             if (v3.on && w3 && currentRoomId() !== w3.room) fermer3();
@@ -2875,6 +2994,10 @@
         }
         if (data.t === 'spr') {
             onSpr(data);
+            return;
+        }
+        if (data.t === 'doom' || data.t === 'dmc') {
+            if (data.room === currentRoomId()) onDoom(data);
             return;
         }
         if (data.t === 'w3d' || data.t === 'v3d' || data.t === 'o3d' || data.t === 'p3d' || data.t === 'm3d' || data.t === 't3d') {
