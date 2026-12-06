@@ -150,6 +150,13 @@ clavier (ZQSD/WASD/flèches) et vise à la souris ; le serveur vérifie chaque p
 `j.en3d`, `j.x3d`, `j.y3d`, `j.angle3d` · `distance3d(a, b)` · `ligne_de_vue(a, b)` (objets, joueurs ou [x, y]) ·
 `mur3d_en(x, y)` → le caractère · `mur3d x, y, "."` (ouvrir une porte) · `deplacer3d j, x, y` (téléporter un joueur).
 Les coordonnées : x vers la droite de la carte, y vers le bas, le centre d'une case vide = x + 0,5.
+**La 3D sur une télé de la room** : `ecran3d furnis("ads_mtv_bigtv")` (n'importe quel furni, mural ou au sol) dessine
+le jeu sur l'écran de ce furni, dans la room, au lieu d'une fenêtre. Toute la room regarde : la télé montre la partie du
+joueur en 3D (ou le donjon qui tourne s'il n'y a personne). Le joueur en `vue3d` joue aux flèches (⬆⬇ avancer, ⬅➡
+tourner), Espace tire, Échap le fait sortir. Réglages : `ecran3d tele, {haut: 0.12, bas: 0.12, gauche: 0.08, droite: 0.08}`
+(marges en part de la taille du furni ; `pente: "g"|"d"|"aucune"` pour l'inclinaison, sinon celle du mur) ; `ecran3d rien`.
+`j.assis` : vrai si le joueur est assis (canapé, chaise…). `marcher_au_clic j, faux` le fige pendant la partie.
+`quand quitte vue3d` … `fin` : le joueur est sorti lui-même de la 3D (Échap ou ✖). Exemple : `examples/salon_tele.rs`.
 
 ### Looks, clones, costumes
 `j.look` : le look d'un joueur (ou d'un bot). `creer_bot("Clone de {j.nom}", j.look, case)` : un bot habillé comme lui

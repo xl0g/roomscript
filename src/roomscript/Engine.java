@@ -788,6 +788,12 @@ final class Engine {
                         if (room == null) return true; // mode test : le testeur est là
                         return room.getUser(p.id()) != null;
                     }
+                    case "assis" -> {
+                        if (room == null) return testAssis.contains(p.id());
+                        User u = room.getUser(p.id());
+                        RoomUnit ru = u == null ? null : u.getRoomUnit();
+                        return ru != null && (ru.hasStatus(polaris.hotel.rooms.RoomUnitStatus.SIT) || ru.hasStatus(polaris.hotel.rooms.RoomUnitStatus.SIT_IN));
+                    }
                     default -> {
                         Map<String, Object> vars = playerVars.get(p.id());
                         Object v = vars == null ? null : vars.get(name);
@@ -1003,7 +1009,7 @@ final class Engine {
             m3.supprime(o3.id());
             return;
         }
-        if (Set.of("monde3d", "vue3d", "deplacer3d", "mur3d").contains(cmd.name())) {
+        if (Set.of("monde3d", "vue3d", "deplacer3d", "mur3d", "ecran3d").contains(cmd.name())) {
             commande3d(cmd.name(), a, c, line);
             return;
         }
@@ -1380,6 +1386,53 @@ final class Engine {
                     plugin.sendRaw(u, o.toString());
                 }
             }
+            case "ecran3d" -> {
+                Object t = a.isEmpty() ? null : a.get(0);
+                if (t instanceof List<?> l) t = l.isEmpty() ? null : l.get(0);
+                if (t == null) {
+                    screen3d = null;
+                    m3.spectateurs = false;
+                    overlayChanged();
+                    return;
+                }
+                if (!(t instanceof Furni f))
+                    throw new ScriptError(line, "ecran3d un_furni [, {haut: 0.1, bas: 0.1, gauche: 0.1, droite: 0.1, pente: \"g\"|\"d\"|\"aucune\"}]  ou  ecran3d rien");
+                if (m3.cases == null) throw new ScriptError(line, "ecran3d : il faut d'abord un monde3d {carte: …}");
+                int cat = 10;
+                String pente = "";
+                if (room != null) {
+                    UserItem it = room.getUserItem(f.id());
+                    if (it == null) throw new ScriptError(line, "ecran3d : ce furni n'est pas (ou plus) dans la room");
+                    if (it.getBaseItem().getType() == polaris.hotel.items.FurnitureType.WALL) {
+                        cat = 20;
+                        String wp = it.getWallPosition();
+                        pente = wp != null && wp.trim().endsWith("r") ? "d" : "g";
+                    }
+                }
+                JsonObject o = new JsonObject();
+                o.addProperty("k", cat + ":" + f.id());
+                double[] marges = {0.08, 0.08, 0.08, 0.08};
+                String[] noms = {"haut", "droite", "bas", "gauche"};
+                if (a.size() > 1 && a.get(1) instanceof Values.Dict d) {
+                    for (int i = 0; i < 4; i++) {
+                        Object v = d.get(noms[i]);
+                        if (v != null) marges[i] = clamp(num(v, line), 0, 0.45);
+                    }
+                    Object pv = d.get("pente");
+                    if (pv != null) {
+                        String ps = Lexer.fold(text(pv));
+                        pente = ps.startsWith("g") ? "g" : ps.startsWith("d") ? "d" : "";
+                    }
+                } else if (a.size() > 1) throw new ScriptError(line, "ecran3d : les réglages sont un dictionnaire, ex. {haut: 0.1, bas: 0.2}");
+                JsonArray m = new JsonArray();
+                for (double v : marges) m.add(Math.round(v * 1000) / 1000.0);
+                o.add("m", m);
+                o.addProperty("p", pente);
+                screen3d = o;
+                m3.spectateurs = true;
+                m3.posChanged = true;
+                overlayChanged();
+            }
             case "deplacer3d" -> {
                 if (a.size() < 3) throw new ScriptError(line, "deplacer3d objet ou joueur, x, y [, secondes]");
                 double x = num(a.get(1), line), y = num(a.get(2), line);
@@ -1540,11 +1593,20 @@ final class Engine {
 
     /** Le joueur a quitté la vue 3D lui-même (bouton ou Échap). */
     void onQuitter3d(User u) {
-        m3.oublier(u.getUserInfo().getId());
+        int uid = u.getUserInfo().getId();
+        boolean etait = m3.pos.containsKey(uid);
+        m3.oublier(uid);
+        if (etait && hasHandler(Kind.QUITTE3D)) fire(Kind.QUITTE3D, u, Map.of(), null);
     }
+
+    /** L'écran du jeu 3D sur un furni de la room (ecran3d) : null = dans une fenêtre. */
+    volatile JsonObject screen3d;
+    /** Mode test : les joueurs « assis ». */
+    final Set<Integer> testAssis = ConcurrentHashMap.newKeySet();
 
     void envoyer3d(User u) {
         m3.envoyerTout(u);
+        if (m3.spectateurs) m3.posChanged = true;
     }
 
     // --- costumes : un autre look pour un joueur, le temps du script, dans cette room seulement ---------------
@@ -2410,7 +2472,10 @@ final class Engine {
 
     /** « catégorie:id » de l'objet affiché au-dessus duquel on met une barre. */
     private String barKey(Object o, int line) {
-        if (o instanceof Furni f) return "10:" + f.id();
+        if (o instanceof Furni f) {
+            UserItem it = room == null ? null : room.getUserItem(f.id());
+            return (it != null && it.getBaseItem().getType() == polaris.hotel.items.FurnitureType.WALL ? "20:" : "10:") + f.id();
+        }
         if (o instanceof Sprite sp) return sprites.containsKey(sp.id()) ? "-1:" + sp.id() : null;
         if (o instanceof Player || o instanceof Npc) {
             RoomUnit unit = unitOf(o);
@@ -2670,6 +2735,8 @@ final class Engine {
             case String s -> {
                 String want = Lexer.fold(s);
                 for (UserItem it : room.getFloorItems())
+                    if (Lexer.fold(it.getBaseItem().getName()).equals(want)) out.add(it);
+                for (UserItem it : room.getWallItems())
                     if (Lexer.fold(it.getBaseItem().getName()).equals(want)) out.add(it);
             }
             case Tile t -> out.addAll(room.getItemsAt(t.x(), t.y()));

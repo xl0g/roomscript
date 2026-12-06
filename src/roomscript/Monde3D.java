@@ -3,6 +3,7 @@ package roomscript;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,7 +50,9 @@ final class Monde3D {
     private final Set<Integer> dirty = ConcurrentHashMap.newKeySet();
     private final Set<Integer> gone = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean flushQueued = new AtomicBoolean();
-    private volatile boolean posChanged;
+    volatile boolean posChanged;
+    /** Un écran (ecran3d) : toute la room reçoit les positions des joueurs en 3D, pour regarder la partie. */
+    volatile boolean spectateurs;
     private final ConcurrentHashMap<Integer, Long> dernierTir = new ConcurrentHashMap<>();
 
     Monde3D(Engine e) {
@@ -220,7 +223,7 @@ final class Monde3D {
 
     /** Toutes les 100 ms : chacun voit où sont les autres (avec leur look). */
     void diffuserPositions() {
-        if (!posChanged || pos.isEmpty() || e.room == null) return;
+        if (!posChanged || e.room == null || (pos.isEmpty() && !spectateurs)) return;
         posChanged = false;
         Map<Integer, JsonObject> tous = new java.util.LinkedHashMap<>();
         for (Map.Entry<Integer, double[]> en : pos.entrySet()) {
@@ -236,8 +239,10 @@ final class Monde3D {
             j.addProperty("n", u.getUserInfo().getUsername());
             tous.put(en.getKey(), j);
         }
-        // chacun reçoit les AUTRES joueurs (pas lui-même)
-        for (int uid : pos.keySet()) {
+        // chacun reçoit les AUTRES joueurs (pas lui-même) ; avec un écran dans la room (ecran3d), toute la room regarde
+        Collection<Integer> dest = new ArrayList<>(pos.keySet());
+        if (spectateurs) for (User v : e.room.getCurrentUsers().values()) if (!dest.contains(v.getUserInfo().getId())) dest.add(v.getUserInfo().getId());
+        for (int uid : dest) {
             User u = e.room.getUser(uid);
             if (u == null) continue;
             JsonArray l = new JsonArray();

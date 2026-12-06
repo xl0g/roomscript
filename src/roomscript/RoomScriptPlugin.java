@@ -1183,6 +1183,8 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             for (JsonObject l : e.lights.values()) ls.add(l);
             o.add("lights", ls);
         }
+        JsonObject e3 = e.screen3d;
+        if (e3 != null) o.add("e3", e3);
         return o;
     }
 

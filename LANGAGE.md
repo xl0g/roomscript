@@ -67,6 +67,8 @@ eclaboussures) · `meteo "neige"` / `meteo rien` · `banniere "LA NUIT TOMBE", 3
 `monde3d {carte: […], murs: {"#": "pierre:#777"}, sol, plafond}` · `vue3d j, vrai, x, y` / `vue3d j, faux` ·
 `o = objet3d("👻", x, y)` · `deplacer3d o, x, y, 0.3` · `quand tire` (cible, distance_tir) · `j.x3d` `j.y3d` ·
 `distance3d(a, b)` · `ligne_de_vue(a, b)` · `mur3d_en(x, y)` · `mur3d x, y, "."`. Exemple : `examples/crypte.rs`.
+Sur une télé : `ecran3d furnis("ads_mtv_bigtv")` (marges : `{haut: 0.1, bas: 0.1, gauche: 0.08, droite: 0.08}`) ·
+`ecran3d rien` · `j.assis` · `quand quitte vue3d`. Exemple : `examples/salon_tele.rs`.
 
 ## Looks et costumes
 `j.look` (aussi pour un bot) · `creer_bot("Clone", j.look, case)` · `costume j, "hd-180-1361.ch-215-1218"` ou

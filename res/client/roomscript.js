@@ -123,7 +123,7 @@
         ['Bots, barres, bandeau', 'z = creer_bot("Zombie", "hd-180-1361.ch-215-1218", case(3, 1))\nmarcher z, case(5, 9)     supprimer z     bots()  (tous les bots du script)\nz.pv = 2   z.bouge   z.case   distance(z, moi)\nquand clique zombies … fin   (clic sur un bot, un joueur ou un furni ; « cible » = ce qui est cliqué)\nbarre z, z.pv, 2            barre de vie au-dessus (furni, joueur ou bot)\nbarre #mur[1], 30, 40, "Mur"   ·   barre z, rien  (enlever)\netiquette z, "♔", "#ffffff"   texte au-dessus (etiquette z, rien pour l\'enlever)\nhud "Vague {vague}"          bandeau en haut de l\'écran pour toute la room\nf = poser("hween13_castleturret1", case(5, 5))   furni temporaire (supprimer f)\nprojectile tour, z, "#ffe066", 6, faux   tir animé (vrai = explosion)\nmenu moi, "achat", "Titre", ["Choix 1", "Choix 2"]  puis  quand choisit "achat" … fin  (« choix » = numéro)'],
         ['Panneaux, images, sons', 'panneau moi, "role", "Ton rôle", [carte("Voyante", "img:voyante", "Chaque nuit…"), bouton("OK")]\n  → quand choisit "role" … fin   (choix = n° du bouton, 0 = fermé)   ·   panneau j, "role", rien  (fermer)\n  options : "fixe" (pas de ×) "large" "etroit" "modal" "retourner" (cartes retournées) "garder" "haut" "bas"\néléments : carte(titre, image, texte, "#coul") · image("img:nom") · ligne("texte", "grand") · bouton("OK") ou bouton(carte(…))\n           rangee([…]) · jauge(v, max, "PV") · minuteur(30) · avatar(j, "légende")  ·  un texte seul = une ligne\nimages : "img:nom" (bibliothèque, « :script media ») · un emoji "🐺" · "https://…" (rangs autorisés)\nvoile "#0a0a30", 0.7, 2   (toute la room ; voile rien)   ·   flash "#ff0000"   ·   secouer\nbanniere "LA NUIT TOMBE", 3   ·   son "son:hurlement", 80\nparticules golem, "explosion"  (etincelles fumee feu confettis coeurs bulles etoiles magie eclaboussures)   ·   meteo "neige" / meteo rien   ·   musique "son:nuit", 40 / musique rien\n(voile, flash, secouer, banniere, son, musique : toute la room ; un joueur en premier pour lui seul)'],
         ['Sprites, clics, sauvegarde, dictionnaires', 's = sprite("img:soldat", case(5, 5))   (ou un emoji "🌲" ; sprite(image, case, taille))\ndeplacer s, case(8, 5), 0.6   (glisse en 0,6 s)  ·  supprimer s  ·  sprites()\ns.image = "🔥"  s.taille = 1.5  s.hauteur = 1  s.visible = faux  s.pour = [moi]  s.cliquable = vrai\nquand clique s … fin   ·   barre s, 3, 5   ·   etiquette s, "Roi"\nquand clique case … fin   (cible = la case cliquée)   ·   marcher_au_clic faux  (le clic ne fait plus marcher)\nsauver(moi, "niveau", 3) · charger(moi, "niveau", 1) · sauver("record", 42) · effacer(moi, "niveau")\nclassement("score", 10) → [[nom, score], …]   (classement("temps", 10, "croissant"))\nd = {pv: 10, nom: "Rex"}   d.pv -= 1   d["nom"]   cles(d)   valeurs(d)   "pv" dans d   pour chaque k dans d\nj.look (son look) · creer_bot("Clone", j.look, case) · costume j, autre.look · costume j, rien (vrai look)'],
-        ['3D', 'monde3d {carte: ["#####", "#...#", "#####"], murs: {"#": "pierre:#777"}, sol: "#333", plafond: "#111"}\nvue3d moi, vrai, 1.5, 1.5   ·   vue3d moi, faux\no = objet3d("👻", 3.5, 1.5)   ·   deplacer3d o, 2.5, 1.5, 0.3   ·   supprimer o\nquand tire … fin   (cible = objet ou joueur touché)   ·   moi.x3d moi.y3d   ·   distance3d(o, moi)   ·   ligne_de_vue(o, moi)\nmur3d_en(x, y)   ·   mur3d x, y, "."  (ouvrir une porte)   ·   exemple complet : La Crypte'],
+        ['3D', 'monde3d {carte: ["#####", "#...#", "#####"], murs: {"#": "pierre:#777"}, sol: "#333", plafond: "#111"}\nvue3d moi, vrai, 1.5, 1.5   ·   vue3d moi, faux\no = objet3d("👻", 3.5, 1.5)   ·   deplacer3d o, 2.5, 1.5, 0.3   ·   supprimer o\nquand tire … fin   (cible = objet ou joueur touché)   ·   moi.x3d moi.y3d   ·   distance3d(o, moi)   ·   ligne_de_vue(o, moi)\nmur3d_en(x, y)   ·   mur3d x, y, "."  (ouvrir une porte)   ·   exemple complet : La Crypte\necran3d furnis("ads_mtv_bigtv")  → le jeu sur l’écran de la télé (toute la room regarde ; le joueur en vue3d joue aux flèches)\nmoi.assis   ·   quand quitte vue3d … fin  (Échap ou ✖)   ·   ecran3d rien'],
         ['Logique', 'si x > 3 alors … sinon si … sinon … fin\nsi cond alors <une instruction>   (sur une ligne)\ntant que cond … fin     repeter 3 fois … fin\npour i de 1 a 10 … fin  pour chaque j dans joueurs … fin\nattendre 2   (secondes ; aussi 500 ms, 1 minute)\nstop · sortir (d\'une boucle) · retour valeur\nfonction nom(a, b) … fin'],
         ['Variables', 'score = 0              globale à la room\nlocal t = 3            seulement dans ce bloc\nmoi.vies = 3           à chaque joueur la sienne\nmoi.nom moi.x moi.y    joueur ;  furni.etat furni.x furni.type\n"Salut {moi.nom} !"    texte avec valeurs dedans\net ou non · = != < > · dans · + - * / %\nListes : [1, 2, 3]   l[1] est le premier'],
         ['Fonctions', 'hasard(1, 6) · hasard(liste) · melanger(l) · prendre(l, n)\nlongueur(x) · ajouter(l, x) · retirer(l, x) · position(l, x)\ntrier(l) · inverser(l) · liste(5) → [1..5]\nmaintenant() · chrono(secondes) → 1:05.3\njoueurs · joueur("pseudo") · sur(j, cible)\nfurnis("type") · furnis_en(x, y) · tag("nom")\narrondi · plancher · abs · min · max · texte · nombre\nminuscules · majuscules · commence · contient'],
@@ -1237,6 +1237,7 @@
     function resetFx(room) {
         sprClear();
         setDark(null, []);
+        setScreen3(null);
         fermer3();
         w3 = null;
         o3 = {};
@@ -2175,7 +2176,122 @@
             + 'left:' + (win3.dx != null ? win3.dx : Math.round((window.innerWidth - w) / 2)) + 'px;top:' + (win3.dy != null ? win3.dy : 70) + 'px';
     }
 
+    // --- la télé : le jeu 3D dessiné sur l'écran d'un furni de la room (ecran3d) -----------------------------
+    var scr3 = null, scrKey3 = '', tv3 = null, tvHint3 = null, cam3 = null, idle3 = null;
+
+    function setScreen3(e) {
+        var key = e ? JSON.stringify(e) : '';
+        if (key === scrKey3) return;
+        scrKey3 = key;
+        var m = e && Array.isArray(e.m) && e.m.length === 4 ? e.m.map(function (v) { return Math.max(0, Math.min(0.45, +v || 0)); }) : [0.08, 0.08, 0.08, 0.08];
+        scr3 = e && /^(10|20):\d+$/.test(String(e.k)) ? { k: String(e.k), m: m, p: e.p === 'g' || e.p === 'd' ? e.p : '' } : null;
+        if (tv3) { tv3.remove(); tvHint3.remove(); tv3 = tvHint3 = null; c3 = null; }
+        if (scr3) {
+            if (win3) { win3.remove(); win3 = null; c3 = null; }
+            if (document.pointerLockElement) { try { document.exitPointerLock(); } catch (er) { /* rien */ } }
+            creerTele3();
+            demarrer3();
+        } else if (v3.on) {
+            ouvrir3();
+        }
+    }
+
+    function creerTele3() {
+        if (tv3 && document.body.contains(tv3)) return;
+        tv3 = el('div', 'position:fixed;z-index:33;pointer-events:none;transform-origin:0 0;display:none;overflow:visible');
+        c3 = el('canvas', 'position:absolute;display:block;image-rendering:pixelated;background:#000;box-shadow:0 0 14px rgba(120,190,255,.45)');
+        x3 = c3.getContext('2d');
+        tv3.appendChild(c3);
+        tvHint3 = el('div', 'position:fixed;z-index:40;pointer-events:none;display:none;transform:translateX(-50%);background:rgba(10,12,24,.88);'
+            + 'color:#fff;font:bold 11px Ubuntu,Arial,sans-serif;padding:3px 9px;border-radius:6px;white-space:nowrap;border:1px solid rgba(255,255,255,.2)',
+            '⬆ ⬇ ⬅ ➡ jouer  ·  Espace : tirer  ·  Échap : se lever');
+        document.body.append(tv3, tvHint3);
+    }
+
+    // l'écran suit le furni (zoom, déplacement de la vue) ; sur un mur, il penche comme le mur
+    function placerTele3() {
+        if (!tv3 || !c3 || !w3) return null;
+        var p = scr3.k.split(':'), r = null;
+        try { r = api.getRoomEngine().getRoomObjectBoundingRectangle(w3.room, +p[1], +p[0], 1); } catch (e) { r = null; }
+        if (!r || !(r.width > 6) || !(r.height > 6)) {
+            tv3.style.display = 'none';
+            tvHint3.style.display = 'none';
+            return null;
+        }
+        var sk = scr3.p === 'g' ? -1 : scr3.p === 'd' ? 1 : 0;
+        var hFull = Math.max(6, r.height - (sk ? r.width / 2 : 0));
+        var top = sk < 0 ? r.y + r.width / 2 : r.y;
+        tv3.style.display = 'block';
+        tv3.style.left = Math.round(r.x) + 'px';
+        tv3.style.top = Math.round(top) + 'px';
+        tv3.style.width = Math.round(r.width) + 'px';
+        tv3.style.height = Math.round(hFull) + 'px';
+        tv3.style.transform = sk ? 'skewY(' + (sk * 26.565) + 'deg)' : 'none';
+        var m = scr3.m;   // haut, droite, bas, gauche
+        c3.style.left = (m[3] * 100) + '%';
+        c3.style.top = (m[0] * 100) + '%';
+        c3.style.width = ((1 - m[1] - m[3]) * 100) + '%';
+        c3.style.height = ((1 - m[0] - m[2]) * 100) + '%';
+        if (v3.on) {
+            tvHint3.style.display = 'block';
+            tvHint3.style.left = Math.round(r.x + r.width / 2) + 'px';
+            tvHint3.style.top = Math.round(r.y + r.height + 6) + 'px';
+        } else tvHint3.style.display = 'none';
+        return { w: r.width * (1 - m[1] - m[3]), h: hFull * (1 - m[0] - m[2]) };
+    }
+
+    function demarrer3() {
+        if (c3Loop) return;
+        c3Loop = true;
+        last3 = performance.now();
+        requestAnimationFrame(frame3);
+    }
+
+    // ce que montre l'écran : sa propre partie, sinon celle d'un joueur (on la regarde), sinon le donjon qui tourne
+    function camera3(dt) {
+        if (v3.on) return v3;
+        var ids = Object.keys(p3).sort(function (a, b) { return a - b; });
+        var t;
+        if (ids.length) {
+            var q = p3[ids[0]];
+            t = { x: q.x, y: q.y, a: q.a, id: ids[0], n: q.n };
+        } else {
+            if (!idle3 || idle3.rows !== w3.rows) idle3 = centreLibre3();
+            if (!idle3) return null;
+            idle3.a += dt * 0.25;
+            t = { x: idle3.x, y: idle3.y, a: idle3.a, id: null, n: '' };
+        }
+        if (!cam3 || cam3.id !== t.id || Math.abs(cam3.x - t.x) + Math.abs(cam3.y - t.y) > 3) {
+            cam3 = { x: t.x, y: t.y, a: t.a, id: t.id, n: t.n };
+        } else {
+            var k = 1 - Math.exp(-dt * 9);
+            cam3.x += (t.x - cam3.x) * k;
+            cam3.y += (t.y - cam3.y) * k;
+            var da = Math.atan2(Math.sin(t.a - cam3.a), Math.cos(t.a - cam3.a));
+            cam3.a += da * k;
+            cam3.n = t.n;
+        }
+        return cam3;
+    }
+
+    function centreLibre3() {
+        var best = null, cy = w3.rows.length / 2, cx = (w3.rows[0] || []).length / 2;
+        for (var y = 0; y < w3.rows.length; y++) for (var x = 0; x < w3.rows[y].length; x++) {
+            if (!marchable3(w3.rows[y][x])) continue;
+            var d = (x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy);
+            if (!best || d < best.d) best = { x: x + 0.5, y: y + 0.5, a: 0, d: d, rows: w3.rows };
+        }
+        return best;
+    }
+
     function ouvrir3() {
+        if (scr3) {
+            creerTele3();
+            v3.on = true;
+            sent3 = null;
+            demarrer3();
+            return;
+        }
         if (!win3 || !document.body.contains(win3)) {
             win3 = el('div', '');
             var head = el('div', 'height:30px;flex:0 0 30px;display:flex;align-items:center;gap:6px;padding:0 8px;background:linear-gradient(#2d3149,#1b1e2e);'
@@ -2234,9 +2350,13 @@
     function fermer3() {
         v3.on = false;
         keys3 = {};
-        if (document.pointerLockElement === c3) { try { document.exitPointerLock(); } catch (e) { /* rien */ } }
-        if (win3) win3.remove();
-        win3 = c3 = null;
+        if (c3 && document.pointerLockElement === c3) { try { document.exitPointerLock(); } catch (e) { /* rien */ } }
+        if (win3) {
+            win3.remove();
+            win3 = null;
+            if (!scr3) c3 = null;
+        }
+        if (!scr3 && tv3) { tv3.remove(); tvHint3.remove(); tv3 = tvHint3 = null; c3 = null; }
         bolts3 = [];
     }
 
@@ -2256,6 +2376,26 @@
         return t === c3 || document.activeElement === c3;
     }
     window.addEventListener('keydown', function (e) {
+        if (scr3 && tv3 && v3.on) {
+            // sur la télé : les flèches pilotent (même avec le chat ouvert), Espace tire, Échap fait se lever
+            var tg = e.target, ecrit = tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA') && tg.value;
+            if (e.code === 'Escape') {
+                e.preventDefault(); e.stopPropagation();
+                send({ a: 'q3' });
+                fermer3();
+                return;
+            }
+            if (e.code.indexOf('Arrow') === 0) {
+                e.preventDefault(); e.stopPropagation();
+                keys3[e.code] = true;
+                return;
+            }
+            if (e.code === 'Space' && !ecrit) {
+                e.preventDefault(); e.stopPropagation();
+                tirer3();
+            }
+            return;
+        }
         if (!CODES3[e.code] || !actif3(e.target)) return;
         e.preventDefault();
         e.stopPropagation();
@@ -2293,22 +2433,32 @@
     }
 
     function frame3(now) {
-        if (!v3.on || !w3 || !c3 || currentRoomId() !== w3.room) {
+        if (!(v3.on || scr3) || !w3 || !c3 || currentRoomId() !== w3.room) {
             c3Loop = false;
             if (v3.on && w3 && currentRoomId() !== w3.room) fermer3();
             return;
         }
         var dt = Math.min(0.1, (now - last3) / 1000);
         last3 = now;
-        bouger3(dt);
-        var cw = c3.clientWidth || 1, ch = c3.clientHeight || 1;
-        var W = RES3, H = Math.max(150, Math.min(400, Math.round(RES3 * ch / cw)));
+        if (v3.on) bouger3(dt);
+        var W, H;
+        if (scr3) {
+            var tvs = placerTele3();
+            if (!tvs) { requestAnimationFrame(frame3); return; }
+            W = Math.max(120, Math.min(RES3, Math.round(tvs.w * 1.6)));
+            H = Math.max(70, Math.min(320, Math.round(W * tvs.h / Math.max(1, tvs.w))));
+        } else {
+            var cw = c3.clientWidth || 1, ch = c3.clientHeight || 1;
+            W = RES3; H = Math.max(150, Math.min(400, Math.round(RES3 * ch / cw)));
+        }
+        var C = camera3(dt);
+        if (!C) { requestAnimationFrame(frame3); return; }
         if (c3.width !== W || c3.height !== H) { c3.width = W; c3.height = H; img3 = null; }
         var g = x3;
         g.imageSmoothingEnabled = false;
-        var dirX = Math.cos(v3.a), dirY = Math.sin(v3.a), plX = -dirY * FOV3, plY = dirX * FOV3;
+        var dirX = Math.cos(C.a), dirY = Math.sin(C.a), plX = -dirY * FOV3, plY = dirX * FOV3;
         // les lumières : torches, brasiers, portails… et la lueur du bâton
-        var lights = [{ x: v3.x, y: v3.y, r: 3.2, r2: 10.24, i: 0.55 + (flash3 > 0 ? 0.6 : 0), w: 0 }];
+        var lights = [{ x: C.x, y: C.y, r: 3.2, r2: 10.24, i: 0.55 + (flash3 > 0 ? 0.6 : 0), w: 0 }];
         Object.keys(o3).forEach(function (id) {
             var o = o3[id];
             if (o.v === 0) return;
@@ -2328,7 +2478,7 @@
         for (var y = Math.floor(half) + 1; y < H; y++) {
             var rowDist = half / (y - half);
             var stX = rowDist * (rdx1 - rdx0) / W, stY = rowDist * (rdy1 - rdy0) / W;
-            var fx = v3.x + rowDist * rdx0, fy = v3.y + rowDist * rdy0;
+            var fx = C.x + rowDist * rdx0, fy = C.y + rowDist * rdy0;
             var fog = Math.max(0, 1 - rowDist / 15);
             var yc = H - y - 1, lb = 1, lw = 0;
             for (var x = 0; x < W; x++) {
@@ -2355,10 +2505,10 @@
         var zb = new Float32Array(W);
         for (var xw = 0; xw < W; xw++) {
             var cam = 2 * xw / W - 1, rdx = dirX + plX * cam, rdy = dirY + plY * cam;
-            var mapX = Math.floor(v3.x), mapY = Math.floor(v3.y);
+            var mapX = Math.floor(C.x), mapY = Math.floor(C.y);
             var ddx = Math.abs(1 / rdx), ddy = Math.abs(1 / rdy), stepX, stepY, sdx, sdy, side = 0, wch = null;
-            if (rdx < 0) { stepX = -1; sdx = (v3.x - mapX) * ddx; } else { stepX = 1; sdx = (mapX + 1 - v3.x) * ddx; }
-            if (rdy < 0) { stepY = -1; sdy = (v3.y - mapY) * ddy; } else { stepY = 1; sdy = (mapY + 1 - v3.y) * ddy; }
+            if (rdx < 0) { stepX = -1; sdx = (C.x - mapX) * ddx; } else { stepX = 1; sdx = (mapX + 1 - C.x) * ddx; }
+            if (rdy < 0) { stepY = -1; sdy = (C.y - mapY) * ddy; } else { stepY = 1; sdy = (mapY + 1 - C.y) * ddy; }
             for (var n = 0; n < 128; n++) {
                 if (sdx < sdy) { sdx += ddx; mapX += stepX; side = 0; } else { sdy += ddy; mapY += stepY; side = 1; }
                 if (mapY < 0 || mapY >= w3.rows.length || mapX < 0 || mapX >= w3.rows[mapY].length) { wch = '#'; break; }
@@ -2370,12 +2520,12 @@
             zb[xw] = perp;
             if (!wch) continue;
             var lh = H / perp, top = H / 2 - lh / 2;
-            var wx = side === 0 ? v3.y + perp * rdy : v3.x + perp * rdx;
+            var wx = side === 0 ? C.y + perp * rdy : C.x + perp * rdx;
             wx -= Math.floor(wx);
             var tex = Math.floor(wx * 64);
             if ((side === 0 && rdx > 0) || (side === 1 && rdy < 0)) tex = 63 - tex;
             g.drawImage(texture3(wch), tex, 0, 1, 64, xw, top, 1, lh);
-            var hx = v3.x + perp * rdx * 0.98, hy = v3.y + perp * rdy * 0.98;
+            var hx = C.x + perp * rdx * 0.98, hy = C.y + perp * rdy * 0.98;
             var WL = lumieresAt(hx, hy, lights, now), wfog = Math.max(0, 1 - perp / 15);
             var bri = Math.min(1.25, WL[0]) * wfog * (side ? 0.82 : 1);
             if (bri < 0.99) { g.fillStyle = 'rgba(0,0,0,' + Math.min(0.95, 1 - bri).toFixed(2) + ')'; g.fillRect(xw, top, 1, lh); }
@@ -2392,17 +2542,18 @@
         });
         Object.keys(p3).forEach(function (id) {
             var p = p3[id];
+            if (C.id != null && String(C.id) === id) return;   // celui qu'on regarde jouer
             if (!p.im && !p.loading && p.f) {
                 p.loading = true;
                 renderFigure(p.f, function (img) { p.im = img; });
             }
             list.push({ x: p.x, y: p.y, im: p.im || image3({ e: '🧍' }, now), s: 1, h: 0, n: p.n });
         });
-        list.forEach(function (s) { s.d = (s.x - v3.x) * (s.x - v3.x) + (s.y - v3.y) * (s.y - v3.y); });
+        list.forEach(function (s) { s.d = (s.x - C.x) * (s.x - C.x) + (s.y - C.y) * (s.y - C.y); });
         list.sort(function (a, b) { return b.d - a.d; });
         var inv = 1 / (plX * dirY - dirX * plY);
         var proj = function (wx2, wy2) {
-            var sx2 = wx2 - v3.x, sy2 = wy2 - v3.y;
+            var sx2 = wx2 - C.x, sy2 = wy2 - C.y;
             return { tX: inv * (dirY * sx2 - dirX * sy2), tY: inv * (-plY * sx2 + plX * sy2) };
         };
         list.forEach(function (s) {
@@ -2462,6 +2613,23 @@
             }
         });
         g.globalCompositeOperation = 'source-over';
+        if (!v3.on) {
+            // l'écran de la room : on regarde quelqu'un jouer, ou le donjon tourne en attendant un joueur
+            var tvTxt = C.id != null ? '🎮 ' + (C.n || 'Un joueur') + ' joue' : '🛋 Assieds-toi pour jouer !';
+            g.font = 'bold ' + Math.max(9, Math.round(H / 14)) + 'px Ubuntu,Arial,sans-serif';
+            g.textAlign = 'center';
+            var tw = g.measureText(tvTxt).width + 14, th = Math.max(13, Math.round(H / 10));
+            g.fillStyle = 'rgba(0,0,0,.55)';
+            g.fillRect(W / 2 - tw / 2, H - th - 4, tw, th);
+            g.fillStyle = C.id != null ? '#7fdcff' : (Math.floor(now / 600) % 2 ? '#ffe066' : '#ffffff');
+            g.fillText(tvTxt, W / 2, H - 4 - th * 0.28);
+            g.textAlign = 'left';
+            // un léger balayage d'écran de télé
+            g.fillStyle = 'rgba(255,255,255,0.035)';
+            for (var sl = (Math.floor(now / 40) % 3); sl < H; sl += 3) g.fillRect(0, sl, W, 1);
+            requestAnimationFrame(frame3);
+            return;
+        }
         // le bâton magique et le viseur
         var bx = W * 0.72, by = H, bob = Math.sin(now / 260) * (keys3.KeyW || keys3.KeyS || keys3.ArrowUp || keys3.ArrowDown ? 3 : 0.8);
         g.strokeStyle = '#4a2c14'; g.lineWidth = 6;
@@ -2496,8 +2664,8 @@
             }
             Object.keys(p3).forEach(function (id) { g.fillStyle = '#6cb6ff'; g.fillRect(5 + p3[id].x * cs - 1, 5 + p3[id].y * cs - 1, 3, 3); });
             g.fillStyle = '#ffe066';
-            g.beginPath(); g.arc(5 + v3.x * cs, 5 + v3.y * cs, 2, 0, 6.3); g.fill();
-            g.strokeStyle = '#ffe066'; g.beginPath(); g.moveTo(5 + v3.x * cs, 5 + v3.y * cs); g.lineTo(5 + (v3.x + dirX * 1.5) * cs, 5 + (v3.y + dirY * 1.5) * cs); g.stroke();
+            g.beginPath(); g.arc(5 + C.x * cs, 5 + C.y * cs, 2, 0, 6.3); g.fill();
+            g.strokeStyle = '#ffe066'; g.beginPath(); g.moveTo(5 + C.x * cs, 5 + C.y * cs); g.lineTo(5 + (C.x + dirX * 1.5) * cs, 5 + (C.y + dirY * 1.5) * cs); g.stroke();
             g.globalAlpha = 1;
         }
         requestAnimationFrame(frame3);
@@ -2510,6 +2678,8 @@
                 lumiere: typeof d.lumiere === 'number' ? d.lumiere : 1 };
             tex3 = {};
             texData3 = {};
+            idle3 = null;
+            if (scr3) demarrer3();
             if (win3 && win3.titre && d.titre) win3.titre.textContent = '⚔ ' + d.titre;
         } else if (d.t === 'm3d') {
             if (w3 && w3.rows[d.y] && typeof d.c === 'string') w3.rows[d.y][d.x] = d.c.charAt(0);
@@ -2673,6 +2843,7 @@
                     setVeil(data.veil || null);
                 }
                 setDark(data.dark || null, data.lights || []);
+                setScreen3(data.e3 || null);
                 var wk = data.weather ? JSON.stringify(data.weather) : '';
                 if (wk !== overlayWeatherKey) {
                     overlayWeatherKey = wk;
