@@ -262,6 +262,7 @@ quand dit
   fin
   // un coup : « e2e4 », « e2 e4 » ou « e2-e4 »
   local t = ""
+  si longueur(m) < 4 alors stop
   pour k de 1 a longueur(m)
     si m[k] != " " et m[k] != "-" alors t = t + m[k]
   fin
@@ -755,6 +756,7 @@ fin
 // les numéros des joueurs du classement, du meilleur au moins bon (points, puis victoires, puis moins de défaites)
 fonction ordre_classement()
   local restants = []
+  si longueur(cl_noms) = 0 alors retour []
   pour k de 1 a longueur(cl_noms)
     ajouter(restants, k)
   fin
@@ -871,8 +873,11 @@ fin
 
 // ------------------------------ affichage ------------------------------
 fonction nouvelle_partie()
-  pour i de 1 a longueur(piece_a)
-    retirer_piece(i)
+  // (« pour i de 1 a 0 » tourne quand même dans les vieilles versions de RoomScript : on vérifie d'abord)
+  si longueur(piece_a) > 0 alors
+    pour i de 1 a longueur(piece_a)
+      retirer_piece(i)
+    fin
   fin
   pour chaque z dans bots()
     supprimer z
