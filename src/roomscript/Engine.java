@@ -92,7 +92,13 @@ final class Engine {
     volatile JsonObject roomVeil, roomMusic;
     /** Les images et sons par adresse que ce script affiche : seuls ceux-là peuvent être demandés par les joueurs. */
     final Set<String> mediaKeys = ConcurrentHashMap.newKeySet();
-    static final Set<String> UI_COMMANDS = Set.of("panneau", "voile", "flash", "secouer", "banniere", "son", "musique");
+    static final Set<String> UI_COMMANDS = Set.of("panneau", "voile", "flash", "secouer", "banniere", "son", "musique",
+            "particules", "meteo");
+    static final Set<String> PARTICULES = Set.of("explosion", "etincelles", "fumee", "feu", "confettis", "coeurs", "bulles",
+            "etoiles", "magie", "eclaboussures");
+    static final Set<String> METEOS = Set.of("neige", "pluie", "feuilles", "petales");
+    /** La météo de toute la room (envoyée aussi à ceux qui arrivent) ; null : aucune. */
+    volatile JsonObject roomWeather;
     private final AtomicBoolean overlayDirty = new AtomicBoolean();
     private final AtomicInteger tasks = new AtomicInteger();
     private volatile boolean running = true;
@@ -207,6 +213,7 @@ final class Engine {
         hud = "";
         roomVeil = null;
         roomMusic = null;
+        roomWeather = null;
         sprites.clear();
         spriteVars.clear();
         spriteSent.clear();
@@ -1897,6 +1904,59 @@ final class Engine {
                     o.addProperty("v", clamp(v, 0, 100) / 100);
                 }
                 if (name.equals("musique") && ts == null && !test) roomMusic = o.has("off") ? null : o;
+            }
+            case "particules" -> {
+                ts = null;
+                if (a.size() < 2) throw new ScriptError(line, "particules CIBLE, \"effet\" [, \"#couleur\" [, nombre [, secondes]]]  (effets : "
+                        + String.join(", ", new java.util.TreeSet<>(PARTICULES)) + ")");
+                String effet = Lexer.fold(text(a.get(1)).trim());
+                if (!PARTICULES.contains(effet))
+                    throw new ScriptError(line, "particules : effet « " + text(a.get(1)) + " » inconnu (" + String.join(", ", new java.util.TreeSet<>(PARTICULES)) + ")");
+                o.addProperty("t", "fx2");
+                o.addProperty("kind", "part");
+                o.addProperty("e", effet);
+                Object cible = a.get(0);
+                if (cible instanceof Tile tl) {
+                    o.addProperty("x", tl.x());
+                    o.addProperty("y", tl.y());
+                    o.addProperty("z", tileZ(tl.x(), tl.y()));
+                } else if (cible instanceof Zone z) {
+                    Tile tl = tileOf(z, line);
+                    o.addProperty("x", tl.x());
+                    o.addProperty("y", tl.y());
+                    o.addProperty("z", tileZ(tl.x(), tl.y()));
+                } else {
+                    if (cible == null) return;
+                    if (!(cible instanceof Furni || cible instanceof Player || cible instanceof Npc || cible instanceof Sprite))
+                        throw new ScriptError(line, "particules : sur une case, un joueur, un bot, un sprite ou un furni, pas " + typeName(cible));
+                    if (test) return;
+                    String key = barKey(cible, line);
+                    if (key == null) return; // parti
+                    o.addProperty("k", key);
+                }
+                String col = a.size() > 2 ? color(a.get(2)) : null;
+                if (col != null) o.addProperty("c", col);
+                if (a.size() > 3 && a.get(3) != null) o.addProperty("n", (int) clamp(num(a.get(3), line), 1, 200));
+                if (a.size() > 4 && a.get(4) != null) o.addProperty("d", clamp(num(a.get(4), line), 0.2, 10));
+            }
+            case "meteo" -> {
+                ts = null;
+                o.addProperty("t", "fx2");
+                o.addProperty("kind", "meteo");
+                if (a.isEmpty() || a.get(0) == null) {
+                    o.addProperty("off", true);
+                } else {
+                    String m = Lexer.fold(text(a.get(0)).trim());
+                    if (!METEOS.contains(m))
+                        throw new ScriptError(line, "meteo : « " + text(a.get(0)) + " » inconnue (" + String.join(", ", new java.util.TreeSet<>(METEOS)) + ") ou meteo rien");
+                    o.addProperty("e", m);
+                    o.addProperty("i", a.size() > 1 ? (int) clamp(num(a.get(1), line), 1, 3) : 2);
+                }
+                if (!test) {
+                    roomWeather = o.has("off") ? null : o;
+                    overlayChanged();
+                }
+                return;
             }
             default -> throw new ScriptError(line, "commande inconnue " + name);
         }

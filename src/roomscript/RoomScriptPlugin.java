@@ -1159,9 +1159,10 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             if (arr.size() >= 200) break;
         }
         o.add("bars", arr);
-        JsonObject veil = e.roomVeil, music = e.roomMusic;
+        JsonObject veil = e.roomVeil, music = e.roomMusic, weather = e.roomWeather;
         if (veil != null) o.add("veil", veil);
         if (music != null) o.add("music", music);
+        if (weather != null) o.add("weather", weather);
         return o;
     }
 

@@ -74,6 +74,9 @@ une liste de tout ça, ou une variable (réévaluée à chaque fois : `quand mar
 | `banniere "texte" [, secondes [, "#couleur"]]` | grand titre au milieu de l'écran |
 | `son "son:nom" [, volume 0-100]` · `musique "son:nom" [, volume]` / `musique rien` | son ponctuel · musique en boucle |
 
+| `particules CIBLE, "effet" [, "#couleur" [, nombre [, secondes]]]` | des particules calculées par le navigateur, sur une case, un joueur, un bot, un sprite ou un furni (elles le suivent) : explosion, etincelles, fumee, feu, confettis, coeurs, bulles, etoiles, magie, eclaboussures ; avec « secondes », elles sortent pendant ce temps |
+| `meteo "neige"` (ou pluie, feuilles, petales) `[, intensité 1-3]` / `meteo rien` | la météo sur toute la room |
+
 `voile`, `flash`, `secouer`, `banniere`, `son` et `musique` visent **toute la room** (même dans un bloc qui a un `moi`) ;
 mettre un joueur ou une liste en premier pour eux seuls : `voile j, "#000", 0.5`. Le voile et la musique de toute la room
 sont aussi donnés aux joueurs qui arrivent après. Tout disparaît quand le script s'arrête.

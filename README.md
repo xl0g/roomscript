@@ -31,6 +31,8 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
   portraits d'avatars cliquables, boutons, jauges, comptes à rebours ; voile sur l'écran (la nuit), flash, secousse,
   grands titres, sons et musique. Les joueurs n'écrivent **ni HTML ni JavaScript** : le script décrit, le client dessine
   avec ses propres composants.
+- **Des particules** : explosions, étincelles, fumée, feu, confettis, cœurs, magie… et la météo (neige, pluie,
+  feuilles), calculées par le navigateur : le script n'envoie qu'une ligne (« tel effet, à tel endroit »).
 - **Des sprites** : des images (ou emoji) que le client dessine sur les cases et fait glisser, jusqu'à 500 par room,
   cliquables, visibles par tout le monde ou par certains joueurs seulement. Pour les unités, les pions, les décors.
 - **Le clic sur le sol** (`quand clique case`), avec ou sans déplacement de l'avatar.

@@ -108,6 +108,7 @@ fonction gagner_badge(j, cle)
   sauver(j, "badges", b)
   local a = attraction(cle)
   banniere j, "🏅 BADGE : {majuscules(a[2])} !", 2.5, "#ffe27a"
+  particules j, "confettis"
   son_si(j, "son:lg_cloche", 60)
   local n = longueur(cles(b))
   si n = longueur(ATTRACTIONS) alors
@@ -193,6 +194,7 @@ fonction spectacle(j)
   spectacle_en_cours = vrai
   gagner_badge(j, "spectacle")
   voile "#050818", 0.75, 2
+  meteo "neige", 1
   banniere "🎆 LE SPECTACLE COMMENCE", 3, "#e8d0ff"
   si existe_media("son:lg_nuit") alors musique "son:lg_nuit", 45
   attendre 2.5
@@ -210,6 +212,7 @@ fonction spectacle(j)
   banniere "✨ BRAVO ✨", 2.5, "#fff3c4"
   attendre 2
   musique rien
+  meteo rien
   voile rien, 2
   spectacle_en_cours = faux
 fin
@@ -222,9 +225,12 @@ fonction fusee(icone)
   f.hauteur = 6
   deplacer f, depart, 1
   attendre 1
+  local couleur = hasard(["#ff6b6b", "#ffe066", "#7ee787", "#6cb6ff", "#c77dff"])
   f.image = icone
   f.taille = 2.5
-  flash hasard(["#ff6b6b", "#ffe066", "#7ee787", "#6cb6ff", "#c77dff"]), 0.3
+  particules f, "explosion", couleur, 90
+  particules f, "etincelles", "#ffffff", 30
+  flash couleur, 0.3
   son_si(rien, "son:lg_cloche", 25)
   attendre 0.8
   supprimer f
@@ -259,6 +265,7 @@ quand choisit "cabine"
   local na = longueur(moi.autres)
   si choix >= 1 et choix <= nc alors
     costume moi, COSTUMES[choix][2]
+    particules moi, "magie", rien, 40, 1.2
     flash moi, "#e67e22", 0.4
     dire "🎭 Costume « {COSTUMES[choix][1]} » !"
   sinon si choix > nc et choix <= nc + na alors
@@ -317,11 +324,14 @@ fonction frapper_golem(j)
   si golem = rien ou golem.pv <= 0 alors retour rien
   local degats = hasard(2, 4)
   projectile j, golem, "#ff7a00", 10
+  particules golem, "etincelles", "#ffb36b", 18
   golem.pv -= degats
   si golem.pv <= 0 alors
     golem.pv = 0
     local temps = arrondi(maintenant() - golem_debut, 1)
     projectile j, golem, "#ffd54a", 30, vrai
+    particules golem, "explosion", rien, 140
+    si golem.case != rien alors particules golem.case, "fumee", rien, 30, 3
     barre golem, rien
     flash "#ffb36b", 0.5
     secouer 3
@@ -416,6 +426,7 @@ fonction planter(j, c)
     supprimer vieille
   fin
   ajouter(fleurs, sprite(hasard(["🌸", "🌷", "🌻", "🌹", "🌼", "🍀"]), c, hasard(8, 13) / 10))
+  particules c, "etoiles", "#b6ffb0", 10
   sauver(j, "fleurs", charger(j, "fleurs", 0) + 1)
 fin
 
@@ -439,6 +450,8 @@ fin
 
 quand clique sprites()
   si cible.chercheur = moi.id alors
+    particules cible, "etoiles", "#ffe27a", 40
+    attendre 0.2
     supprimer cible
     tresors[moi.id] = rien
     flash moi, "#f1c40f", 0.5

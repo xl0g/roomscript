@@ -121,7 +121,7 @@
         ['Cibles', '#piege            les furnis nommés piege (:tag piege puis double-clic)\ncase(3, 4)        une case       zone(1, 1, 5, 5)  un rectangle\n"lt_lava"         tous les furnis de ce type\n[#a, case(2,2)]   une liste de cibles'],
         ['Actions', 'dire "texte"            bulle pour le joueur (ou: dire j, "texte")\nannoncer "texte"        bulle pour toute la room\nparler "texte"          le joueur le dit à voix haute\ntp #depart              téléporter (ou: tp j, case(3,4))\neffet 4 / effet 0       effet d\'avatar / enlever\ngeler / liberer / expulser\nbasculer #lampe         état suivant\netat #lampe, 2          état précis\ndeplacer #bloc, 3, 4    déplacer un furni\nlog valeur              écrire dans la console'],
         ['Bots, barres, bandeau', 'z = creer_bot("Zombie", "hd-180-1361.ch-215-1218", case(3, 1))\nmarcher z, case(5, 9)     supprimer z     bots()  (tous les bots du script)\nz.pv = 2   z.bouge   z.case   distance(z, moi)\nquand clique zombies … fin   (clic sur un bot, un joueur ou un furni ; « cible » = ce qui est cliqué)\nbarre z, z.pv, 2            barre de vie au-dessus (furni, joueur ou bot)\nbarre #mur[1], 30, 40, "Mur"   ·   barre z, rien  (enlever)\netiquette z, "♔", "#ffffff"   texte au-dessus (etiquette z, rien pour l\'enlever)\nhud "Vague {vague}"          bandeau en haut de l\'écran pour toute la room\nf = poser("hween13_castleturret1", case(5, 5))   furni temporaire (supprimer f)\nprojectile tour, z, "#ffe066", 6, faux   tir animé (vrai = explosion)\nmenu moi, "achat", "Titre", ["Choix 1", "Choix 2"]  puis  quand choisit "achat" … fin  (« choix » = numéro)'],
-        ['Panneaux, images, sons', 'panneau moi, "role", "Ton rôle", [carte("Voyante", "img:voyante", "Chaque nuit…"), bouton("OK")]\n  → quand choisit "role" … fin   (choix = n° du bouton, 0 = fermé)   ·   panneau j, "role", rien  (fermer)\n  options : "fixe" (pas de ×) "large" "etroit" "modal" "retourner" (cartes retournées) "garder" "haut" "bas"\néléments : carte(titre, image, texte, "#coul") · image("img:nom") · ligne("texte", "grand") · bouton("OK") ou bouton(carte(…))\n           rangee([…]) · jauge(v, max, "PV") · minuteur(30) · avatar(j, "légende")  ·  un texte seul = une ligne\nimages : "img:nom" (bibliothèque, « :script media ») · un emoji "🐺" · "https://…" (rangs autorisés)\nvoile "#0a0a30", 0.7, 2   (toute la room ; voile rien)   ·   flash "#ff0000"   ·   secouer\nbanniere "LA NUIT TOMBE", 3   ·   son "son:hurlement", 80   ·   musique "son:nuit", 40 / musique rien\n(voile, flash, secouer, banniere, son, musique : toute la room ; un joueur en premier pour lui seul)'],
+        ['Panneaux, images, sons', 'panneau moi, "role", "Ton rôle", [carte("Voyante", "img:voyante", "Chaque nuit…"), bouton("OK")]\n  → quand choisit "role" … fin   (choix = n° du bouton, 0 = fermé)   ·   panneau j, "role", rien  (fermer)\n  options : "fixe" (pas de ×) "large" "etroit" "modal" "retourner" (cartes retournées) "garder" "haut" "bas"\néléments : carte(titre, image, texte, "#coul") · image("img:nom") · ligne("texte", "grand") · bouton("OK") ou bouton(carte(…))\n           rangee([…]) · jauge(v, max, "PV") · minuteur(30) · avatar(j, "légende")  ·  un texte seul = une ligne\nimages : "img:nom" (bibliothèque, « :script media ») · un emoji "🐺" · "https://…" (rangs autorisés)\nvoile "#0a0a30", 0.7, 2   (toute la room ; voile rien)   ·   flash "#ff0000"   ·   secouer\nbanniere "LA NUIT TOMBE", 3   ·   son "son:hurlement", 80\nparticules golem, "explosion"  (etincelles fumee feu confettis coeurs bulles etoiles magie eclaboussures)   ·   meteo "neige" / meteo rien   ·   musique "son:nuit", 40 / musique rien\n(voile, flash, secouer, banniere, son, musique : toute la room ; un joueur en premier pour lui seul)'],
         ['Sprites, clics, sauvegarde, dictionnaires', 's = sprite("img:soldat", case(5, 5))   (ou un emoji "🌲" ; sprite(image, case, taille))\ndeplacer s, case(8, 5), 0.6   (glisse en 0,6 s)  ·  supprimer s  ·  sprites()\ns.image = "🔥"  s.taille = 1.5  s.hauteur = 1  s.visible = faux  s.pour = [moi]  s.cliquable = vrai\nquand clique s … fin   ·   barre s, 3, 5   ·   etiquette s, "Roi"\nquand clique case … fin   (cible = la case cliquée)   ·   marcher_au_clic faux  (le clic ne fait plus marcher)\nsauver(moi, "niveau", 3) · charger(moi, "niveau", 1) · sauver("record", 42) · effacer(moi, "niveau")\nclassement("score", 10) → [[nom, score], …]   (classement("temps", 10, "croissant"))\nd = {pv: 10, nom: "Rex"}   d.pv -= 1   d["nom"]   cles(d)   valeurs(d)   "pv" dans d   pour chaque k dans d\nj.look (son look) · creer_bot("Clone", j.look, case) · costume j, autre.look · costume j, rien (vrai look)'],
         ['Logique', 'si x > 3 alors … sinon si … sinon … fin\nsi cond alors <une instruction>   (sur une ligne)\ntant que cond … fin     repeter 3 fois … fin\npour i de 1 a 10 … fin  pour chaque j dans joueurs … fin\nattendre 2   (secondes ; aussi 500 ms, 1 minute)\nstop · sortir (d\'une boucle) · retour valeur\nfonction nom(a, b) … fin'],
         ['Variables', 'score = 0              globale à la room\nlocal t = 3            seulement dans ce bloc\nmoi.vies = 3           à chaque joueur la sienne\nmoi.nom moi.x moi.y    joueur ;  furni.etat furni.x furni.type\n"Salut {moi.nom} !"    texte avec valeurs dedans\net ou non · = != < > · dans · + - * / %\nListes : [1, 2, 3]   l[1] est le premier'],
@@ -1224,12 +1224,18 @@
             case 'banniere': banner(String(d.x || ''), Math.max(0.5, Math.min(30, +d.d || 3)), d.c); break;
             case 'son': playSound(d); break;
             case 'musique': setMusic(d.off ? null : d); break;
+            case 'part': onParticles(d); break;
+            case 'meteo': setWeather(d.off ? null : d); break;
         }
     }
 
     /** Le script s'arrête ou le joueur change de room : tout ce qu'il affichait disparaît. */
     function resetFx(room) {
         sprClear();
+        parts = [];
+        emitters = [];
+        setWeather(null);
+        overlayWeatherKey = '';
         closePanels(room);
         setVeil(null);
         overlayVeilKey = '';
@@ -1402,6 +1408,258 @@
         return { x: s.ax - w / 2, y: s.ay - h, width: w, height: h };
     }
 
+    // --- particules : calculées ici, dans le navigateur (le script n'envoie que « tel effet, à tel endroit ») ------
+    var PMAX = 1500;
+    var parts = [], emitters = [], weather = null, weatherKey = '', overlayWeatherKey = '';
+    var pCanvas = null, pCtx = null, pLooping = false, pW = 0, pH = 0;
+    var FEU = ['#fff3b0', '#ffd54a', '#ff8c1a', '#ff3d00'];
+    var CONFETTIS = ['#ff6b6b', '#ffe066', '#7ee787', '#6cb6ff', '#c77dff', '#ff9ff3'];
+
+    function pEnsure() {
+        if (pCanvas && document.body.contains(pCanvas)) return;
+        pCanvas = el('canvas', 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:37;pointer-events:none');
+        document.body.appendChild(pCanvas);
+        pCtx = pCanvas.getContext('2d');
+        pW = pH = 0;
+    }
+
+    function rnd(a, b) { return a + Math.random() * (b - a); }
+    function pick(l) { return l[Math.floor(Math.random() * l.length)]; }
+
+    // le point de l'écran d'une case (x, y, z) ou d'un objet (« catégorie:id »)
+    function pAnchor(src) {
+        if (src.k) {
+            var p = src.k.split(':');
+            var r = null;
+            try { r = p[0] === '-1' ? sprRect(p[1]) : api.getRoomEngine().getRoomObjectBoundingRectangle(overlay.room, +p[1], +p[0], 1); } catch (e) { r = null; }
+            return r ? { x: r.x + r.width / 2, y: r.y + r.height * 0.45, s: 1 } : null;
+        }
+        try {
+            var eng = api.getRoomEngine(), id = overlay.room;
+            var geo = eng.getRoomInstanceGeometry(id, 1), c = eng.getRoomInstanceRenderingCanvas(id, 1);
+            if (!geo || !c) return null;
+            var sc = typeof eng.getCanvasTransformScale === 'function' ? eng.getCanvasTransformScale(c) : (c.scale || 1);
+            var pt = tileToScreen(geo, c, sc, src.x, src.y, src.z || 0);
+            return pt ? { x: pt.x, y: pt.y, s: Math.abs(sc) || 1 } : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function pAdd(p) {
+        if (parts.length >= PMAX) parts.shift();
+        p.age = 0;
+        parts.push(p);
+    }
+
+    // une particule de l'effet « e » au point a (s : échelle du zoom)
+    function pSpawn(e, a, col, i, n) {
+        var s = a.s, ang, sp;
+        switch (e) {
+            case 'explosion':
+                ang = rnd(0, Math.PI * 2); sp = rnd(1.5, 7) * s;
+                pAdd({ x: a.x, y: a.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 1.5 * s, g: 0.06 * s, dr: 0.96, life: rnd(35, 70),
+                    r: rnd(2, 6) * s, c: col || pick(FEU), add: true, shrink: true });
+                break;
+            case 'etincelles':
+                ang = rnd(-Math.PI, 0); sp = rnd(2, 6) * s;
+                pAdd({ x: a.x, y: a.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, g: 0.18 * s, dr: 0.98, life: rnd(25, 50),
+                    r: rnd(1.2, 2.6) * s, c: col || '#ffd54a', add: true, trail: true });
+                break;
+            case 'fumee':
+                pAdd({ x: a.x + rnd(-6, 6) * s, y: a.y, vx: rnd(-0.3, 0.3) * s, vy: rnd(-1.2, -0.5) * s, g: 0, dr: 0.99, life: rnd(60, 110),
+                    r: rnd(5, 9) * s, grow: 0.25 * s, c: col || '#8a8f99', alpha: 0.35 });
+                break;
+            case 'feu':
+                pAdd({ x: a.x + rnd(-8, 8) * s, y: a.y + 6 * s, vx: rnd(-0.4, 0.4) * s, vy: rnd(-2.2, -1) * s, g: -0.02 * s, dr: 0.97,
+                    life: rnd(25, 45), r: rnd(3, 7) * s, c: col || null, fire: true, add: true, shrink: true });
+                break;
+            case 'confettis':
+                ang = rnd(-Math.PI * 0.9, -Math.PI * 0.1); sp = rnd(3, 8) * s;
+                pAdd({ x: a.x, y: a.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, g: 0.12 * s, dr: 0.97, life: rnd(70, 120),
+                    w: rnd(4, 8) * s, h: rnd(2, 4) * s, rot: rnd(0, 6), vr: rnd(-0.3, 0.3), c: col || pick(CONFETTIS), rect: true, sway: 0.6 * s });
+                break;
+            case 'coeurs':
+            case 'etoiles':
+                ang = rnd(0, Math.PI * 2); sp = rnd(0.5, 2.5) * s;
+                pAdd({ x: a.x + rnd(-10, 10) * s, y: a.y, vx: e === 'etoiles' ? Math.cos(ang) * sp : rnd(-0.5, 0.5) * s,
+                    vy: e === 'etoiles' ? Math.sin(ang) * sp : rnd(-1.6, -0.7) * s, g: 0, dr: 0.98, life: rnd(50, 90),
+                    glyph: e === 'coeurs' ? '❤' : '✦', size: rnd(10, 18) * s, c: col || (e === 'coeurs' ? '#ff5c8a' : '#fff3a0'),
+                    rot: 0, vr: e === 'etoiles' ? rnd(-0.1, 0.1) : 0, sway: e === 'coeurs' ? 0.8 * s : 0, twinkle: e === 'etoiles' });
+                break;
+            case 'bulles':
+                pAdd({ x: a.x + rnd(-12, 12) * s, y: a.y, vx: 0, vy: rnd(-1.6, -0.6) * s, g: 0, dr: 1, life: rnd(60, 110),
+                    r: rnd(3, 8) * s, c: col || '#9fe3ff', ring: true, sway: 0.7 * s });
+                break;
+            case 'magie':
+                pAdd({ cx: a, ang: (i / Math.max(1, n)) * Math.PI * 2 + rnd(0, 0.5), rad: rnd(8, 22) * s, vy: rnd(-1.2, -0.5) * s, oy: 0,
+                    life: rnd(50, 80), r: rnd(1.5, 3.5) * s, c: col || pick(['#c77dff', '#7fdcff', '#ffffff']), add: true, orbit: true });
+                break;
+            case 'eclaboussures':
+                ang = rnd(-Math.PI * 0.95, -Math.PI * 0.05); sp = rnd(2, 6) * s;
+                pAdd({ x: a.x, y: a.y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, g: 0.25 * s, dr: 0.98, life: rnd(30, 55),
+                    r: rnd(1.5, 3.5) * s, c: col || '#c0392b' });
+                break;
+        }
+    }
+
+    var P_DEFAUT = { explosion: [70, 0], etincelles: [40, 0], fumee: [25, 1.5], feu: [40, 2], confettis: [90, 0], coeurs: [12, 1.2],
+        bulles: [14, 1.5], etoiles: [24, 0], magie: [36, 1.5], eclaboussures: [30, 0] };
+
+    function onParticles(d) {
+        if (!P_DEFAUT[d.e]) return;
+        pEnsure();
+        var def = P_DEFAUT[d.e];
+        var n = Math.max(1, Math.min(200, +d.n || def[0]));
+        var dur = +d.d || def[1];
+        var src = d.k ? { k: String(d.k) } : { x: +d.x, y: +d.y, z: +d.z || 0 };
+        var col = typeof d.c === 'string' && COLOR_OK.test(d.c) ? d.c : null;
+        if (dur > 0) {
+            // un émetteur : les particules sortent pendant « dur » secondes, en suivant la cible si elle bouge
+            emitters.push({ src: src, e: d.e, col: col, until: performance.now() + Math.min(10, dur) * 1000, perFrame: n / (Math.min(10, dur) * 60), acc: 0, i: 0, n: n });
+        } else {
+            var a = pAnchor(src);
+            if (a) for (var i = 0; i < n; i++) pSpawn(d.e, a, col, i, n);
+        }
+        pStart();
+    }
+
+    function setWeather(w) {
+        var key = w ? w.e + ':' + w.i : '';
+        if (key === weatherKey) return;
+        weatherKey = key;
+        weather = w ? { e: w.e, i: Math.max(1, Math.min(3, +w.i || 2)) } : null;
+        if (weather) { pEnsure(); pStart(); }
+    }
+
+    function pWeatherSpawn() {
+        if (!weather) return;
+        var rate = { neige: 1.2, pluie: 4, feuilles: 0.25, petales: 0.3 }[weather.e] * weather.i;
+        var k = Math.floor(rate) + (Math.random() < rate % 1 ? 1 : 0);
+        for (var i = 0; i < k; i++) {
+            var x = rnd(-50, pW + 50);
+            if (weather.e === 'neige') pAdd({ x: x, y: -10, vx: rnd(-0.3, 0.3), vy: rnd(0.6, 1.6), g: 0, dr: 1, life: 900, r: rnd(1.2, 3.2), c: '#ffffff', alpha: 0.85, sway: 0.5, sky: true });
+            else if (weather.e === 'pluie') pAdd({ x: x, y: -20, vx: -1.2, vy: rnd(9, 13), g: 0, dr: 1, life: 200, len: rnd(8, 14), c: '#9ec9ff', alpha: 0.55, streak: true, sky: true });
+            else pAdd({ x: x, y: -20, vx: rnd(-0.6, 0.2), vy: rnd(0.7, 1.4), g: 0, dr: 1, life: 1200, glyph: weather.e === 'feuilles' ? pick(['🍂', '🍁']) : '🌸',
+                size: rnd(12, 20), rot: rnd(0, 6), vr: rnd(-0.04, 0.04), sway: 1.2, sky: true });
+        }
+    }
+
+    function pStart() {
+        if (pLooping) return;
+        pLooping = true;
+        requestAnimationFrame(pFrame);
+    }
+
+    function pFrame() {
+        if (!pCanvas || currentRoomId() !== overlay.room) {
+            parts = []; emitters = [];
+            if (pCtx) pCtx.clearRect(0, 0, pW, pH);
+            pLooping = false;
+            return;
+        }
+        var dpr = window.devicePixelRatio || 1;
+        var w = window.innerWidth, h = window.innerHeight;
+        if (w !== pW || h !== pH) {
+            pW = w; pH = h;
+            pCanvas.width = Math.round(w * dpr);
+            pCanvas.height = Math.round(h * dpr);
+        }
+        var now = performance.now();
+        // les émetteurs
+        for (var ei = emitters.length - 1; ei >= 0; ei--) {
+            var em = emitters[ei];
+            if (now > em.until) { emitters.splice(ei, 1); continue; }
+            var a = pAnchor(em.src);
+            if (!a) continue;
+            em.acc += em.perFrame;
+            while (em.acc >= 1) { pSpawn(em.e, a, em.col, em.i++, em.n); em.acc -= 1; }
+        }
+        pWeatherSpawn();
+        var ctx = pCtx;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, pW, pH);
+        for (var i = parts.length - 1; i >= 0; i--) {
+            var p = parts[i];
+            p.age++;
+            if (p.age > p.life || (p.sky && p.y > pH + 30)) { parts.splice(i, 1); continue; }
+            var k = p.age / p.life;
+            if (p.orbit) {
+                p.ang += 0.12;
+                p.oy += p.vy;
+                var c0 = p.cx;
+                p.x = c0.x + Math.cos(p.ang) * p.rad * (1 - k * 0.5);
+                p.y = c0.y + p.oy + Math.sin(p.ang) * p.rad * 0.4;
+            } else {
+                p.vy += p.g || 0;
+                p.vx *= p.dr || 1;
+                p.vy *= p.dr || 1;
+                p.x += p.vx + (p.sway ? Math.sin((p.age + i) * 0.07) * p.sway * 0.4 : 0);
+                p.y += p.vy;
+            }
+            if (p.vr) p.rot += p.vr;
+            if (p.grow) p.r += p.grow;
+            var alpha = (p.alpha || 1) * (p.sky ? 1 : (k < 0.15 ? k / 0.15 : 1 - Math.max(0, (k - 0.5) / 0.5)));
+            if (p.twinkle) alpha *= 0.6 + 0.4 * Math.sin(p.age * 0.4 + i);
+            ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+            ctx.globalCompositeOperation = p.add ? 'lighter' : 'source-over';
+            var col = p.c;
+            if (p.fire && !p.c) col = k < 0.3 ? '#fff3b0' : k < 0.55 ? '#ffd54a' : k < 0.8 ? '#ff8c1a' : '#ff3d00';
+            var r = p.shrink ? p.r * (1 - k * 0.8) : p.r;
+            if (p.glyph) {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                if (p.rot) ctx.rotate(p.rot);
+                ctx.font = Math.round(p.size) + 'px "Segoe UI Symbol","Apple Color Emoji",sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillStyle = col || '#fff';
+                ctx.fillText(p.glyph, 0, 0);
+                ctx.restore();
+            } else if (p.rect) {
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                ctx.fillStyle = col;
+                ctx.fillRect(-p.w / 2, -p.h / 2 * Math.abs(Math.cos(p.age * 0.15)), p.w, p.h * Math.abs(Math.cos(p.age * 0.15)) + 0.5);
+                ctx.restore();
+            } else if (p.streak) {
+                ctx.strokeStyle = col;
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.moveTo(p.x, p.y);
+                ctx.lineTo(p.x - p.vx * 1.2, p.y - p.len);
+                ctx.stroke();
+            } else if (p.ring) {
+                ctx.strokeStyle = col;
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, Math.max(0.5, r), 0, Math.PI * 2);
+                ctx.stroke();
+            } else {
+                if (p.trail) {
+                    ctx.strokeStyle = col;
+                    ctx.lineWidth = Math.max(0.5, r);
+                    ctx.beginPath();
+                    ctx.moveTo(p.x, p.y);
+                    ctx.lineTo(p.x - p.vx * 2, p.y - p.vy * 2);
+                    ctx.stroke();
+                }
+                ctx.fillStyle = col;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, Math.max(0.3, r), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        if (parts.length || emitters.length || weather) {
+            requestAnimationFrame(pFrame);
+        } else {
+            pLooping = false;
+        }
+    }
+
     function onMessage(data) {
         if (!data || typeof data.t !== 'string') return;
         if (data.t === 'fx') {
@@ -1421,6 +1679,11 @@
                 if (vk !== overlayVeilKey) {
                     overlayVeilKey = vk;
                     setVeil(data.veil || null);
+                }
+                var wk = data.weather ? JSON.stringify(data.weather) : '';
+                if (wk !== overlayWeatherKey) {
+                    overlayWeatherKey = wk;
+                    setWeather(data.weather || null);
                 }
                 var mk = data.music ? JSON.stringify(data.music) : '';
                 if (mk !== overlayMusicKey) {
