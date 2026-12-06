@@ -234,12 +234,8 @@ logique dans des fonctions pour pouvoir la tester.
 `:script stop` / `:script start` · `:script donnees` (combien de données gardées) / `:script donnees effacer` · `:script media` (images et sons de la bibliothèque) · staff : `:script image nom
 https://…`, `:script son nom https://…`, `:script media supprimer img:nom`. L'éditeur a : Enregistrer et lancer, Vérifier, Tester, Copier pour l'IA.
 
-### Monde ouvert et fresque (commandes du propriétaire, sans script)
+### Fresque (commandes du propriétaire, sans script)
 Ce ne sont pas des commandes du langage : le propriétaire les tape dans le chat, et elles marchent même sans script.
-**Monde ouvert** : des rooms collées par leurs bords ; en marchant jusqu'à la dernière case avant le vide d'un bord
-relié, on arrive dans la room voisine, au même endroit de son bord. Relier : debout tout au bord de la room A,
-`:monde lien`, puis pareil au bord de la room B (il faut les droits dans les deux). `:monde` (la liste),
-`:monde retirer` (debout sur le bord), `:monde retirer tout`. Conseil : masquer les murs des rooms du quartier.
 **Fresque collective** : un furni devient une toile de pixels où chacun pose un pixel puis attend.
 `:fresque creer 64x40` puis double-clic sur le furni · `:fresque delai 15` · `:fresque cadre 0.12 0.08 0.12 0.08`
 (marges haut droite bas gauche) · `:fresque annuler Pseudo` · `:fresque effacer` · `:fresque retirer`.

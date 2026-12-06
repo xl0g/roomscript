@@ -127,7 +127,7 @@
         ['Logique', 'si x > 3 alors … sinon si … sinon … fin\nsi cond alors <une instruction>   (sur une ligne)\ntant que cond … fin     repeter 3 fois … fin\npour i de 1 a 10 … fin  pour chaque j dans joueurs … fin\nattendre 2   (secondes ; aussi 500 ms, 1 minute)\nstop · sortir (d\'une boucle) · retour valeur\nfonction nom(a, b) … fin'],
         ['Variables', 'score = 0              globale à la room\nlocal t = 3            seulement dans ce bloc\nmoi.vies = 3           à chaque joueur la sienne\nmoi.nom moi.x moi.y    joueur ;  furni.etat furni.x furni.type\n"Salut {moi.nom} !"    texte avec valeurs dedans\net ou non · = != < > · dans · + - * / %\nListes : [1, 2, 3]   l[1] est le premier'],
         ['Fonctions', 'hasard(1, 6) · hasard(liste) · melanger(l) · prendre(l, n)\nlongueur(x) · ajouter(l, x) · retirer(l, x) · position(l, x)\ntrier(l) · inverser(l) · liste(5) → [1..5]\nmaintenant() · chrono(secondes) → 1:05.3\njoueurs · joueur("pseudo") · sur(j, cible)\nfurnis("type") · furnis_en(x, y) · tag("nom")\narrondi · plancher · abs · min · max · texte · nombre\nminuscules · majuscules · commence · contient'],
-        ['Dans le chat', ':tag nom     nommer des furnis par double-clic (:tag seul pour finir)\n:untag       retirer les tags d\'un furni\n:tags        voir les tags      :coords   ta case\n:script      ouvrir l\'éditeur  ·  :script stop / :script start\n:monde lien  au bord de la room, puis au bord de la voisine : on passe de l\'une à l\'autre en marchant  ·  :monde (liste)\n:fresque creer 64x40  puis double-clic sur un furni : une toile de pixels pour toute la room  ·  :fresque (aide)']
+        ['Dans le chat', ':tag nom     nommer des furnis par double-clic (:tag seul pour finir)\n:untag       retirer les tags d\'un furni\n:tags        voir les tags      :coords   ta case\n:script      ouvrir l\'éditeur  ·  :script stop / :script start\n:fresque creer 64x40  puis double-clic sur un furni : une toile de pixels pour toute la room  ·  :fresque (aide)']
     ];
 
     // Le serveur refuse plus d'un message par 100 ms (anti-flood) : tout passe par une file espacée de 120 ms,
@@ -2136,85 +2136,6 @@
         } else tvHint3.style.display = 'none';
     }
 
-    // --- le monde ouvert : les bords reliés à une room voisine (flèches et panneau), et le passage --------------
-    var MONDE_FL = ['↘', '↙', '↖', '↗'];
-    var monde = null, mondeEls = [], mondeLoop = false, mondeVoile = null;
-
-    function onMonde(d) {
-        mondeEls.forEach(function (m) { m.el.remove(); });
-        mondeEls = [];
-        monde = { room: d.room };
-        (Array.isArray(d.l) ? d.l : []).slice(0, 4).forEach(function (b) {
-            var c = b.c | 0;
-            if (c < 0 || c > 3) return;
-            var cs = (Array.isArray(b.cases) ? b.cases : []).slice(0, 128);
-            cs.forEach(function (t) {
-                var e = el('div', 'position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-50%);color:rgba(255,255,255,.7);'
-                    + 'font:bold 15px Ubuntu,Arial,sans-serif;text-shadow:0 0 4px rgba(0,0,0,.9);display:none', MONDE_FL[c]);
-                document.body.appendChild(e);
-                mondeEls.push({ el: e, x: +t[0], y: +t[1], z: +t[2] || 0, dy: 0 });
-            });
-            var mid = cs[Math.floor(cs.length / 2)];
-            if (!mid) return;
-            var s = el('div', 'position:fixed;z-index:31;pointer-events:none;transform:translate(-50%,-100%);background:rgba(18,22,40,.85);'
-                + 'color:#fff;font:bold 12px Ubuntu,Arial,sans-serif;padding:3px 9px;border-radius:7px;white-space:nowrap;'
-                + 'border:1px solid rgba(255,255,255,.25);box-shadow:0 2px 6px rgba(0,0,0,.4);display:none',
-                MONDE_FL[c] + '  ' + String(b.nom || '').slice(0, 60));
-            document.body.appendChild(s);
-            mondeEls.push({ el: s, x: +mid[0], y: +mid[1], z: +mid[2] || 0, dy: -26 });
-        });
-        if (mondeEls.length && !mondeLoop) { mondeLoop = true; requestAnimationFrame(mondeFrame); }
-    }
-
-    function mondeFrame() {
-        var roomId = currentRoomId();
-        if (!monde || !mondeEls.length || roomId !== monde.room) {
-            mondeEls.forEach(function (m) { m.el.style.display = 'none'; });
-            mondeLoop = false;
-            return;
-        }
-        var geo = null, canvas = null, scale = 1;
-        try {
-            var eng = api.getRoomEngine();
-            geo = eng.getRoomInstanceGeometry(roomId, 1);
-            canvas = eng.getRoomInstanceRenderingCanvas(roomId, 1);
-            if (canvas) scale = typeof eng.getCanvasTransformScale === 'function' ? eng.getCanvasTransformScale(canvas) : (canvas.scale || 1);
-        } catch (e) { geo = null; }
-        var abs = Math.abs(scale) || 1;
-        mondeEls.forEach(function (m) {
-            var pt = null;
-            if (geo && canvas) { try { pt = tileToScreen(geo, canvas, scale, m.x, m.y, m.z); } catch (e) { pt = null; } }
-            if (!pt) { m.el.style.display = 'none'; return; }
-            m.el.style.display = 'block';
-            m.el.style.left = Math.round(pt.x) + 'px';
-            m.el.style.top = Math.round(pt.y + (m.dy || 0) * abs) + 'px';
-        });
-        requestAnimationFrame(mondeFrame);
-    }
-
-    // on part vers la room voisine : un fondu avec son nom, jusqu'à ce que la nouvelle room soit là
-    function mondeGo(d) {
-        if (!mondeVoile) {
-            mondeVoile = el('div', 'position:fixed;inset:0;z-index:520;pointer-events:none;display:flex;align-items:center;justify-content:center;'
-                + 'background:radial-gradient(circle,rgba(14,18,36,.8),rgba(4,5,12,.97));opacity:0;transition:opacity .22s ease;'
-                + 'color:#fff;font:bold 26px Ubuntu,Arial,sans-serif;text-shadow:0 2px 10px #000;letter-spacing:.5px');
-            document.body.appendChild(mondeVoile);
-        }
-        var c = d.c | 0;
-        mondeVoile.textContent = (MONDE_FL[c] || '') + '  ' + String(d.nom || '').slice(0, 60);
-        void mondeVoile.offsetWidth;
-        mondeVoile.style.opacity = '1';
-        var depart = currentRoomId(), t0 = performance.now(), vu = 0;
-        var tick = setInterval(function () {
-            var r = currentRoomId(), now = performance.now();
-            if (r && r !== depart && !vu) vu = now;
-            if ((vu && now - vu > 450) || now - t0 > 6000) {
-                clearInterval(tick);
-                mondeVoile.style.opacity = '0';
-            }
-        }, 60);
-    }
-
     // --- la fresque collective : un furni de la room devient une toile de pixels --------------------------
     var fqRoom = 0, fqs = {}, fqPal = [], fqLoop = false, fqEd = null, fqSel = 5;
 
@@ -2637,14 +2558,6 @@
         }
         if (data.t === 'spr') {
             onSpr(data);
-            return;
-        }
-        if (data.t === 'monde') {
-            onMonde(data);
-            return;
-        }
-        if (data.t === 'mondego') {
-            mondeGo(data);
             return;
         }
         if (data.t === 'fqs' || data.t === 'fqp' || data.t === 'fqw' || data.t === 'fqi' || data.t === 'fqt') {

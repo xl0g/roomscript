@@ -60,7 +60,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     private final Policy policy = new Policy();
     private final Media media = new Media();
     private final Store store = new Store(() -> Emulator.getDatabase().getDataSource().getConnection());
-    final Monde monde = new Monde(this);
     final Fresque fresque = new Fresque(this);
 
     Media media() {
@@ -173,7 +172,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         policy.installPermission();
         media.init();
         store.init();
-        monde.init();
         fresque.init();
         scheduler.scheduleWithFixedDelay(() -> {
             try {
@@ -476,7 +474,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             // l'éditeur est resté ouvert : il passe au script de la nouvelle room
             scheduler.schedule(() -> refreshEditor(u, room), 1200, TimeUnit.MILLISECONDS);
         }
-        monde.onEnter(u, room);
         scheduler.schedule(() -> {
             if (room.getUser(u.getUserInfo().getId()) != null) fresque.onEnter(u, room);
         }, 1000, TimeUnit.MILLISECONDS);
@@ -497,7 +494,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
     public void onExit(UserExitRoomEvent event) {
         int id = event.user.getUserInfo().getId();
         tagMode.remove(id);
-        monde.onExit(id);
         fresque.onExit(id);
         for (Engine e : engines.values()) {
             if (e.present.contains(id)) e.onExit(event.user);
@@ -511,7 +507,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         if (event.fromLocation == null || event.toLocation == null) return;
         Room room = event.user.getUserInfo().getCurrentRoom();
         if (room == null) return;
-        monde.onStep(event.user, room, event.fromLocation.x, event.fromLocation.y, event.toLocation.x, event.toLocation.y);
         Engine e = engines.get(room.getId());
         if (e == null) return;
         User u = event.user;
@@ -549,7 +544,7 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
         String low = text.trim().toLowerCase();
         if (low.equals(":tag") || low.startsWith(":tag ") || low.equals(":tags") || low.equals(":untag")
                 || low.equals(":script") || low.startsWith(":script ") || low.equals(":coords")
-                || low.equals(":monde") || low.startsWith(":monde ") || low.equals(":fresque") || low.startsWith(":fresque ")) {
+                || low.equals(":fresque") || low.startsWith(":fresque ")) {
             event.setCancelled(true);
             chatCommand(u, room, text.trim());
             return;
@@ -588,7 +583,6 @@ public class RoomScriptPlugin extends PolarisPlugin implements EventListener {
             return;
         }
         switch (cmd) {
-            case ":monde" -> monde.commande(u, room, arg);
             case ":fresque" -> fresque.commande(u, room, arg);
             case ":tag" -> setTagMode(u, room, arg);
             case ":untag" -> setTagMode(u, room, "-");
