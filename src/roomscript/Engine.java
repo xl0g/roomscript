@@ -94,12 +94,16 @@ final class Engine {
     /** Les images et sons par adresse que ce script affiche : seuls ceux-là peuvent être demandés par les joueurs. */
     final Set<String> mediaKeys = ConcurrentHashMap.newKeySet();
     static final Set<String> UI_COMMANDS = Set.of("panneau", "voile", "flash", "secouer", "banniere", "son", "musique",
-            "particules", "meteo");
+            "particules", "meteo", "obscurite", "lumiere");
     static final Set<String> PARTICULES = Set.of("explosion", "etincelles", "fumee", "feu", "confettis", "coeurs", "bulles",
             "etoiles", "magie", "eclaboussures");
     static final Set<String> METEOS = Set.of("neige", "pluie", "feuilles", "petales");
     /** La météo de toute la room (envoyée aussi à ceux qui arrivent) ; null : aucune. */
     volatile JsonObject roomWeather;
+    /** L'obscurité de la room et les lumières qui la percent (gardées pour ceux qui arrivent). */
+    volatile JsonObject roomDark;
+    final ConcurrentHashMap<String, JsonObject> lights = new ConcurrentHashMap<>();
+    static final int MAX_LUMIERES = 120;
     private final AtomicBoolean overlayDirty = new AtomicBoolean();
     private final AtomicInteger tasks = new AtomicInteger();
     private volatile boolean running = true;
@@ -215,6 +219,8 @@ final class Engine {
         roomVeil = null;
         roomMusic = null;
         roomWeather = null;
+        roomDark = null;
+        lights.clear();
         sprites.clear();
         spriteVars.clear();
         spriteSent.clear();
@@ -1233,7 +1239,11 @@ final class Engine {
     // --- la 3D : un niveau en grille, des objets, des joueurs qui s'y déplacent ---------------------
     final Monde3D m3 = new Monde3D(this);
     private volatile boolean m3Diffusion;
-    static final Set<String> MOTIFS = Set.of("brique", "pierre", "bois", "metal", "porte", "uni");
+    static final Set<String> MOTIFS = Set.of("brique", "pierre", "bois", "metal", "porte", "uni", "dalles", "lave", "eau",
+            "poutres", "grille", "runes", "mousse");
+    /** les sons fabriqués par le navigateur (« kit:tir »), sans fichier */
+    static final Set<String> KIT_SONS = Set.of("tir", "impact", "mort", "ramasser", "porte", "degats", "victoire", "boss", "levier",
+            "magie", "pas");
 
     Monde3D monde3d() {
         return m3;
@@ -1263,6 +1273,7 @@ final class Engine {
         JsonObject img = mediaRef("img", v, line);
         if (img != null) return img;
         String s = text(v).trim().toLowerCase(Locale.ROOT);
+        if (s.startsWith("#") || !s.contains(":") && color(s) != null) s = "uni:" + s;
         String motif = "uni", col = s;
         int k = s.indexOf(':');
         if (k > 0) {
@@ -1301,14 +1312,27 @@ final class Engine {
                         murs.add(k, texture(en[1], line));
                     }
                 }
+                JsonObject sols = new JsonObject();
+                Set<Character> marchables = new HashSet<>();
+                if (d.get("sols") instanceof Dict sd) {
+                    for (Object[] en : sd.entries()) {
+                        String k = (String) en[0];
+                        if (k.length() != 1) throw new ScriptError(line, "monde3d : les clés de « sols » sont des caractères seuls (\"~\"…)");
+                        sols.add(k, texture(en[1], line));
+                        marchables.add(k.charAt(0));
+                    }
+                }
                 JsonObject o = new JsonObject();
                 o.addProperty("t", "w3d");
                 o.addProperty("room", roomId);
                 o.add("murs", murs);
-                String sol = color(d.get("sol")), plafond = color(d.get("plafond"));
-                o.addProperty("sol", sol == null ? "#3a3a3a" : sol);
-                o.addProperty("plafond", plafond == null ? "#1b1b2a" : plafond);
+                o.add("sols", sols);
+                // sol et plafond : une couleur, ou un motif (« pierre:#555 ») dessiné en perspective
+                o.add("sol", d.get("sol") == null ? texture("uni:#3a3a3a", line) : texture(d.get("sol"), line));
+                o.add("plafond", d.get("plafond") == null ? texture("uni:#1b1b2a", line) : texture(d.get("plafond"), line));
+                if (d.get("lumiere") != null) o.addProperty("lumiere", clamp(num(d.get("lumiere"), line), 0, 1));
                 m3.cases = cases;
+                m3.sols = Set.copyOf(marchables);
                 m3.monde = o;
                 if (room == null) return;
                 String msg = m3.carteMsg().toString();
@@ -1728,6 +1752,7 @@ final class Engine {
 
     private void removeSprite(int id) {
         if (sprites.remove(id) == null) return;
+        if (lights.remove("-1:" + id) != null) overlayChanged();
         spriteVars.remove(id);
         spriteGone.add(id);
         boolean had = bars.remove("b:-1:" + id) != null;
@@ -2026,7 +2051,13 @@ final class Engine {
             else plugin.media().prefetch(key, kind, s, err -> plugin.log(roomId, "err", what + " " + clipTo(s, 80) + " : " + err));
             return o;
         }
-        if (kind.equals("son")) throw new ScriptError(line, "son : « son:nom » (bibliothèque) ou une adresse https://…");
+        if (kind.equals("son") && low.startsWith("kit:")) {
+            String k = low.substring(4);
+            if (!KIT_SONS.contains(k)) throw new ScriptError(line, "son : « " + s + " » n'existe pas dans le kit (" + String.join(", ", new java.util.TreeSet<>(KIT_SONS)) + ")");
+            o.addProperty("k", k);
+            return o;
+        }
+        if (kind.equals("son")) throw new ScriptError(line, "son : « son:nom » (bibliothèque), « kit:tir » (sons intégrés) ou une adresse https://…");
         return null;
     }
 
@@ -2260,6 +2291,59 @@ final class Engine {
                 if (col != null) o.addProperty("c", col);
                 if (a.size() > 3 && a.get(3) != null) o.addProperty("n", (int) clamp(num(a.get(3), line), 1, 200));
                 if (a.size() > 4 && a.get(4) != null) o.addProperty("d", clamp(num(a.get(4), line), 0.2, 10));
+            }
+            case "obscurite" -> {
+                // obscurite 0.85 [, "#couleur"]  /  obscurite rien
+                if (a.isEmpty() || a.get(0) == null) {
+                    if (!test) roomDark = null;
+                } else {
+                    double v = num(a.get(0), line);
+                    if (v > 1) v = v / 100;
+                    JsonObject d = new JsonObject();
+                    d.addProperty("o", clamp(v, 0, 0.97));
+                    String col = a.size() > 1 ? color(a.get(1)) : null;
+                    d.addProperty("c", col == null ? "#05060c" : col);
+                    if (!test) roomDark = d;
+                }
+                if (!test) overlayChanged();
+                return;
+            }
+            case "lumiere" -> {
+                // lumiere CIBLE, rayon [, "#couleur"]  /  lumiere CIBLE, rien
+                if (a.size() < 2) throw new ScriptError(line, "lumiere CIBLE, rayon (en cases) [, \"#couleur\"]  ou  lumiere CIBLE, rien");
+                boolean off = a.get(1) == null;
+                double r = off ? 0 : clamp(num(a.get(1), line), 0.5, 12);
+                String col = a.size() > 2 ? color(a.get(2)) : null;
+                for (Object t : flatten(a.get(0))) {
+                    if (t == null) continue;
+                    String key;
+                    JsonObject l = new JsonObject();
+                    if (t instanceof Tile tl) {
+                        key = "t:" + tl.x() + ":" + tl.y();
+                        l.addProperty("x", tl.x());
+                        l.addProperty("y", tl.y());
+                        l.addProperty("z", tileZ(tl.x(), tl.y()));
+                    } else if (t instanceof Furni || t instanceof Player || t instanceof Npc || t instanceof Sprite) {
+                        if (test) continue;
+                        key = barKey(t, line);
+                        if (key == null) continue;
+                        l.addProperty("k", key);
+                    } else {
+                        throw new ScriptError(line, "lumiere : sur une case, un joueur, un bot, un sprite ou un furni, pas " + typeName(t));
+                    }
+                    if (test) continue;
+                    if (off) {
+                        lights.remove(key);
+                    } else {
+                        if (!lights.containsKey(key) && lights.size() >= MAX_LUMIERES)
+                            throw new ScriptError(line, "trop de lumières (" + MAX_LUMIERES + " au plus)");
+                        l.addProperty("r", r);
+                        if (col != null) l.addProperty("c", col);
+                        lights.put(key, l);
+                    }
+                }
+                if (!test) overlayChanged();
+                return;
             }
             case "meteo" -> {
                 ts = null;

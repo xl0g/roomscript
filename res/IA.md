@@ -75,6 +75,8 @@ une liste de tout ça, ou une variable (réévaluée à chaque fois : `quand mar
 | `son "son:nom" [, volume 0-100]` · `musique "son:nom" [, volume]` / `musique rien` | son ponctuel · musique en boucle |
 
 | `particules CIBLE, "effet" [, "#couleur" [, nombre [, secondes]]]` | des particules calculées par le navigateur, sur une case, un joueur, un bot, un sprite ou un furni (elles le suivent) : explosion, etincelles, fumee, feu, confettis, coeurs, bulles, etoiles, magie, eclaboussures ; avec « secondes », elles sortent pendant ce temps |
+| `obscurite 0.9 [, "#couleur"]` / `obscurite rien` | plonge la room dans le noir (pour toute la room) ; seules les lumières la percent |
+| `lumiere CIBLE, rayon [, "#couleur"]` / `lumiere CIBLE, rien` | un halo de lumière (rayon en cases) autour d'un joueur, d'un bot, d'un sprite, d'un furni ou d'une case ; il suit sa cible |
 | `meteo "neige"` (ou pluie, feuilles, petales) `[, intensité 1-3]` / `meteo rien` | la météo sur toute la room |
 
 `voile`, `flash`, `secouer`, `banniere`, `son` et `musique` visent **toute la room** (même dans un bloc qui a un `moi`) ;
@@ -134,8 +136,10 @@ Propriétés : `s.x s.y s.case` (lecture), `s.image`, `s.taille` (0,2 à 4), `s.
 laisse passer le clic : c'est alors `quand clique case` qui part. Ils disparaissent quand le script s'arrête.
 
 ### La 3D (raycasting, comme les jeux de tir des années 90)
-`monde3d {carte: ["#####", "#...#", "#####"], murs: {"#": "pierre:#7a7a86", "P": "porte:#7a4a22"}, sol: "#3b3428", plafond: "#14141f"}`
-définit le niveau (64 × 64 au plus ; `.` = vide, tout autre caractère = mur). Murs : motifs dessinés par le client
+`monde3d {carte: ["#####", "#...#", "#####"], murs: {"#": "pierre:#7a7a86", "P": "porte:#7a4a22"}, sol: "dalles:#5a5048", plafond: "poutres:#4a3424", sols: {"~": "lave:#ff5a1a"}, lumiere: 0.3}`
+définit le niveau (motifs : brique, pierre, mousse, runes, bois, poutres, porte, metal, grille, dalles, lave, eau, uni ;
+`sols` : des caractères où l'on marche avec un autre sol ; `lumiere` : la lumière ambiante, 0 = le noir, éclairé par les
+torches et le bâton) ; la vue 3D s'ouvre dans une fenêtre (la room et le chat restent visibles) (64 × 64 au plus ; `.` = vide, tout autre caractère = mur). Murs : motifs dessinés par le client
 `"brique:#couleur"`, `"pierre:…"`, `"bois:…"`, `"metal:…"`, `"porte:…"`, `"uni:…"`, ou une image `"img:nom"`.
 `vue3d j, vrai, x, y [, angle]` fait entrer un joueur dans la vue 3D (`vue3d j, faux` l'en sort) ; il se déplace au
 clavier (ZQSD/WASD/flèches) et vise à la souris ; le serveur vérifie chaque position (murs, vitesse).
@@ -152,6 +156,17 @@ Les coordonnées : x vers la droite de la carte, y vers le bas, le centre d'une 
 (clones, statues de gagnants, sosies). `costume j, "hd-180-1361.ch-215-1218.lg-275-110"` (ou `costume j, autre.look`) :
 le joueur apparaît avec ce look aux yeux de toute la room ; `costume j, rien` le lui rend. Le costume s'enlève tout seul
 quand il sort de la room ou que le script s'arrête. Un look : codes `xx-nombre(-couleur)` séparés par des points.
+
+### Créatures et objets dessinés (sprites et objets 3D)
+Au lieu d'un emoji ou d'une image, un sprite (`sprite("spectre", case)`) ou un objet 3D peut être une **créature ou un
+objet dessiné et animé par le client** : `spectre`, `slime`, `demon`, `gardien` (un boss), `torche`, `brasier`,
+`portail`, `orbe`, `boule_feu`, `cle`, `potion`, `coffre`, `levier`, `levier_on`, `poussiere`, `crane`
+(couleur facultative : `"spectre:#ff9b9b"`). Les torches, brasiers, portails, orbes, boules de feu (et un peu la clé,
+la potion, le coffre) éclairent tout seuls dans l'`obscurite` et dans la 3D. C'est bien plus beau que des emoji.
+
+### Sons intégrés (sans fichier)
+`son "kit:tir"` : un son fabriqué par le navigateur. Le kit : tir, impact, mort, ramasser, porte, degats, victoire,
+boss, levier, magie, pas.
 
 ### Sauvegarde (gardé même après un redémarrage)
 `sauver(j, "cle", valeur)` / `charger(j, "cle" [, défaut])` / `effacer(j, "cle")` : pour un joueur ;

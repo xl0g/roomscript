@@ -26,6 +26,8 @@ final class Monde3D {
     private final Engine e;
     volatile char[][] cases;                      // [y][x] ; '.' ou ' ' : vide
     volatile JsonObject monde;                    // le message envoyé aux joueurs (sans la carte, renvoyée à part)
+    /** les caractères de sol (en plus de « . » et « espace ») : on y marche (lave, eau…) */
+    volatile Set<Character> sols = Set.of();
 
     static final class Obj {
         final int id;
@@ -61,7 +63,7 @@ final class Monde3D {
         int ix = (int) Math.floor(x), iy = (int) Math.floor(y);
         if (iy < 0 || iy >= c.length || ix < 0 || ix >= c[iy].length) return false;
         char ch = c[iy][ix];
-        return ch == '.' || ch == ' ';
+        return ch == '.' || ch == ' ' || sols.contains(ch);
     }
 
     /** Aucune case pleine entre deux points (on avance par petits pas). */
@@ -281,7 +283,34 @@ final class Monde3D {
                 }
             }
         }
+        montrerTir(uid, p, best == null ? portee(p) : bestD, best != null);
         return new Object[] {best, best == null ? null : bestD};
+    }
+
+    /** Jusqu'où va un tir sans cible (le premier mur), 20 cases au plus. */
+    double portee(double[] p) {
+        double dx = Math.cos(p[2]), dy = Math.sin(p[2]);
+        for (double d = 0.1; d < 20; d += 0.05) if (!libre(p[0] + dx * d, p[1] + dy * d)) return d;
+        return 20;
+    }
+
+    /** Tout le monde en 3D voit le tir : un trait du tireur jusqu'à l'impact. */
+    void montrerTir(int uid, double[] p, double dist, boolean touche) {
+        if (e.room == null) return;
+        JsonObject o = new JsonObject();
+        o.addProperty("t", "t3d");
+        o.addProperty("room", e.roomId);
+        o.addProperty("u", uid);
+        o.addProperty("x", Math.round(p[0] * 100) / 100.0);
+        o.addProperty("y", Math.round(p[1] * 100) / 100.0);
+        o.addProperty("ex", Math.round((p[0] + Math.cos(p[2]) * dist) * 100) / 100.0);
+        o.addProperty("ey", Math.round((p[1] + Math.sin(p[2]) * dist) * 100) / 100.0);
+        if (touche) o.addProperty("hit", 1);
+        String s = o.toString();
+        for (int id : pos.keySet()) {
+            User u = e.room.getUser(id);
+            if (u != null) e.plugin().sendRaw(u, s);
+        }
     }
 
     /** La distance jusqu'à la cible si le joueur (x, y, angle) la vise et la voit ; -1 sinon. */

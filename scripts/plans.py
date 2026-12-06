@@ -164,9 +164,62 @@ def palais():
     return g
 
 
+# Les Profondeurs : le hall des spectateurs à gauche, puis 3 zones de donjon (« # » = mur, donc vide dans le plan)
+PROFONDEURS = {
+    "z1": (11, 2, [".............",
+                   ".###.....###.",
+                   ".#.........#.",
+                   ".#..###.#..#.",
+                   "....#...#....",
+                   ".#..#.###..#.",
+                   ".#.........#.",
+                   ".###..#..###.",
+                   "......#......",
+                   "............."]),
+    "z2": (11, 14, [".............",
+                    ".###.....###.",
+                    ".............",
+                    ".............",
+                    ".............",
+                    ".............",
+                    "..###...###..",
+                    ".............",
+                    ".#.........#.",
+                    ".............",
+                    "............."]),
+    "z3": (26, 8, [".........",
+                   ".........",
+                   "..#...#..",
+                   ".........",
+                   ".........",
+                   ".........",
+                   ".........",
+                   ".........",
+                   "..#...#..",
+                   ".........",
+                   ".........",
+                   ".........",
+                   "........."]),
+}
+
+
+def profondeurs():
+    g = [["x"] * 36 for _ in range(27)]
+    rect(g, 2, 8, 8, 16)            # le hall des spectateurs
+    g[12][1] = "0"                  # la porte
+    for x0, y0, rows in PROFONDEURS.values():
+        for dy, row in enumerate(rows):
+            for dx, c in enumerate(row):
+                if c != "#":
+                    g[y0 + dy][x0 + dx] = "0"
+    g[12][17] = g[13][17] = "0"     # couloir zone 1 → zone 2 (porte de la clé en (17, 12))
+    g[19][24] = g[19][25] = "0"     # couloir zone 2 → zone 3 (porte des leviers en (24, 19))
+    return g
+
+
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
          "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema,
-         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes, "rpg": rpg, "labo03": labo03, "snake": snake, "palais": palais}
+         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes, "rpg": rpg, "labo03": labo03, "snake": snake, "palais": palais, "profondeurs": profondeurs}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)

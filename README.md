@@ -33,6 +33,8 @@ zombie, cinéma ASCII sur un écran de dalles, parcours chronométré.
   avec ses propres composants.
 - **Une vraie vue 3D** : un niveau en grille, des murs texturés, des objets et ennemis, les autres joueurs avec leur
   look, la visée à la souris. Le navigateur dessine, le serveur reste l'arbitre (positions et tirs vérifiés).
+- **L'obscurité et la lumière** : la room plonge dans le noir, percé par les halos des joueurs et des torches.
+- **Des créatures et objets dessinés et animés** (spectre, démon, boss, torche, portail, coffre…) et des **sons intégrés**.
 - **Des particules** : explosions, étincelles, fumée, feu, confettis, cœurs, magie… et la météo (neige, pluie,
   feuilles), calculées par le navigateur : le script n'envoie qu'une ligne (« tel effet, à tel endroit »).
 - **Des sprites** : des images (ou emoji) que le client dessine sur les cases et fait glisser, jusqu'à 500 par room,

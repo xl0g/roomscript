@@ -50,6 +50,8 @@ un bouton lance `quand choisit "id"` (`choix` = numéro du bouton, 0 si fermé p
 Une image : `"img:nom"` (bibliothèque de l'hôtel, `:script media`), un emoji `"🐺"`, ou `"https://…"` (rangs avec
 `acc_roomscript_media`). `existe_media("img:nom")`.
 Effets (toute la room, ou un joueur en premier) : `voile "#0a0a30", 0.7, 2` / `voile rien` · `flash "#ff0000"` ·
+`obscurite 0.9` / `obscurite rien` · `lumiere moi, 3, "#cfe8ff"` · `sprite("spectre", case)` (créatures dessinées :
+spectre slime demon gardien torche brasier portail orbe boule_feu cle potion coffre levier) · `son "kit:tir"` ·
 `secouer` · `particules golem, "explosion"` (etincelles, fumee, feu, confettis, coeurs, bulles, etoiles, magie,
 eclaboussures) · `meteo "neige"` / `meteo rien` · `banniere "LA NUIT TOMBE", 3` · `son "son:hurlement", 80` · `musique "son:nuit", 40` / `musique rien`.
 
