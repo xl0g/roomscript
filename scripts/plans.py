@@ -154,9 +154,19 @@ def snake():
     return g
 
 
+def palais():
+    # le palais : un grand sol x 2-25 y 2-24 (porte à gauche en (1, 13)) ; l'écran géant 16 × 10 en (28, 4), séparé
+    # du sol par deux colonnes vides
+    g = [["x"] * 46 for _ in range(27)]
+    rect(g, 2, 2, 25, 24)
+    g[13][1] = "0"
+    rect(g, 28, 4, 43, 13)
+    return g
+
+
 PLANS = {"towerdef_magie": towerdef, "echecs_magie": echecs, "tetris_magie": tetris, "course_paris": course,
          "loup_garou": loup_garou, "jeu_2048": jeu_2048, "panneau": panneau, "cinema_magie": cinema, "pong": cinema,
-         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes, "rpg": rpg, "labo03": labo03, "snake": snake}
+         "labyrinthe_3d": labyrinthe_3d, "bombes": bombes, "rpg": rpg, "labo03": labo03, "snake": snake, "palais": palais}
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
