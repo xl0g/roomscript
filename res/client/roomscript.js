@@ -7,7 +7,7 @@
     var CHUNK = 6000;
     var api = null;
     var ui = null;
-    var parts = null;
+    var srcParts = null;   // le script reçu en morceaux (à ne pas confondre avec « parts », les particules)
     var state = { running: false, tags: {}, tagmode: '' };
     var currentRoom = null;
 
@@ -423,7 +423,7 @@
         currentRoom = null;
         var root = api.createWindow(WIN, 'Script de la room', 780);
         if (!root) return;
-        parts = null;
+        srcParts = null;
         ui = build(root);
         watchClose();
         send({ a: 'open' });
@@ -2615,11 +2615,11 @@
         if (!ui) return;
         switch (data.t) {
             case 'src':
-                if (!parts || parts.length !== data.n || data.i === 0) parts = new Array(data.n);
-                parts[data.i] = data.s;
-                for (var i = 0; i < parts.length; i++) if (parts[i] == null) return;
-                ui.text.value = parts.join('');
-                parts = null;
+                if (!srcParts || srcParts.length !== data.n || data.i === 0) srcParts = new Array(data.n);
+                srcParts[data.i] = data.s;
+                for (var i = 0; i < srcParts.length; i++) if (srcParts[i] == null) return;
+                ui.text.value = srcParts.join('');
+                srcParts = null;
                 ui.refreshGutter();
                 break;
             case 'room':
