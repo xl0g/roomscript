@@ -3,32 +3,47 @@
 // Le script construit la place lui-même. Sans la carte (VILLAGE = faux), il marche dans n'importe quelle room.
 // Tout ce qui est secret passe par des panneaux privés : ta carte de rôle (qui se retourne), les choix de la nuit et
 // les votes en cliquant sur les portraits des joueurs. La nuit, la room s'assombrit ; les morts révèlent leur carte.
-// Il faut RoomScript 0.2 (panneaux, voile, bannières, sons).
+// Les résultats sont sauvés : !stats et !top montrent les parties gagnées. Il faut RoomScript 0.3 ou plus.
 //
 // Dans le chat :
 //   !lg ou !jouer   → s'inscrire          !quitter → se désinscrire        !joueurs → la liste
-//   !role           → revoir son rôle (en privé)
+//   !role           → revoir son rôle (en privé)      !roles → la liste des rôles
+//   !stats          → ses parties et victoires        !top → les meilleurs joueurs
 //   !start          → lancer la partie    (organisateurs, voir ADMINS ; 4 inscrits au moins)
 //   !vote           → finir le débat plus tôt et passer au vote (organisateurs)
 //   !reset          → arrêter la partie   (organisateurs)
 //
-// Rôles : 🐺 Loup-garou (1 à 3), 🔮 Voyante (sonde un joueur chaque nuit), 🧪 Sorcière (une potion de vie, une de
-// mort), 🏹 Chasseur (emporte quelqu'un avec lui en mourant), 🧑‍🌾 Villageois.
+// Les rôles (ceux de ROLES_EN_PLUS s'ajoutent selon le nombre de joueurs, voir distribuer) :
+//   🐺 Loup-garou (1 à 3)  · chaque nuit, la meute dévore un joueur
+//   🔮 Voyante             · chaque nuit, découvre le rôle d'un joueur
+//   🧪 Sorcière            · une potion de vie et une potion de mort pour toute la partie
+//   🏹 Chasseur            · en mourant, emporte un joueur avec lui
+//   🛡 Protecteur          · chaque nuit, protège un joueur des loups (pas deux fois de suite le même)
+//   💘 Cupidon             · la première nuit, lie deux amoureux : si l'un meurt, l'autre meurt de chagrin ;
+//                            s'ils sont les deux derniers en vie, ils gagnent ensemble
+//   🧓 Ancien              · survit à la première attaque des loups
+//   🤪 Idiot du village    · si le village l'élimine, il est gracié… mais ne vote plus
+//   🦊 Flaireur            · chaque nuit, flaire un joueur et ses deux voisins : y a-t-il un loup parmi eux ?
+//                            (s'il n'en trouve aucun, il perd son flair)
+//   🐦 Accusateur          · chaque nuit, désigne un suspect qui commence le vote du lendemain avec 2 voix
+//   🧑‍🌾 Villageois          · trouve les loups pendant le débat et vote
 // Les villageois gagnent quand tous les loups sont morts ; les loups, quand ils sont aussi nombreux que les autres.
 //
 // Images et sons (facultatifs : sans eux, les cartes ont des emoji et le jeu est muet). Un staff les ajoute une fois :
-//   :script image lg_loup https://…/loup.png       (et lg_voyante, lg_sorciere, lg_chasseur, lg_villageois)
+//   :script image lg_loup https://…/loup.png   (lg_ + le rôle : loup, voyante, sorciere, chasseur, protecteur,
+//                                               cupidon, ancien, idiot, flaireur, accusateur, villageois)
 //   :script son lg_hurlement https://…/loup.mp3    (et lg_mort, lg_cloche ; lg_nuit et lg_jour : musiques en boucle)
 
 // ---------- Réglages ----------
 ADMINS = ["DarkZone"]          // qui peut faire !start, !vote et !reset ; [] = tout le monde
 MIN_JOUEURS = 4
 MAX_JOUEURS = 18
-NUIT = 40                      // secondes pour les loups et la voyante
+NUIT = 40                      // secondes pour les rôles de la nuit
 SORCIERE_T = 20                // secondes pour la sorcière
 DEBAT = 60                     // secondes de débat le jour
 VOTE = 30                      // secondes pour voter
 CHASSEUR_T = 20                // secondes pour le tir du chasseur
+CUPIDON_T = 25                 // secondes pour Cupidon (première nuit)
 
 // ---------- La carte (VILLAGE = faux : pas de place, pas de téléportation) ----------
 VILLAGE = vrai
@@ -44,11 +59,41 @@ C_SIEGE = 10                   // cyan : un siège occupé
 C_MORT = 0                     // noir : le siège d'un mort
 C_FEU = 14                     // orange
 
+// ---------- Les rôles ----------
 LOUP = "loup"
 VOYANTE = "voyante"
 SORCIERE = "sorciere"
 CHASSEUR = "chasseur"
+PROTECTEUR = "protecteur"
+CUPIDON = "cupidon"
+ANCIEN = "ancien"
+IDIOT = "idiot"
+FLAIREUR = "flaireur"
+ACCUSATEUR = "accusateur"
 VILLAGEOIS = "villageois"
+
+// les rôles en plus de loups et de la voyante, et à partir de combien de joueurs ils entrent en jeu
+// (retire une ligne pour ne pas jouer un rôle)
+ROLES_EN_PLUS = [[PROTECTEUR, 5], [SORCIERE, 6], [CHASSEUR, 7], [CUPIDON, 8], [ANCIEN, 9], [IDIOT, 10],
+                 [FLAIREUR, 11], [ACCUSATEUR, 12]]
+
+ROLES = [LOUP, VOYANTE, SORCIERE, CHASSEUR, PROTECTEUR, CUPIDON, ANCIEN, IDIOT, FLAIREUR, ACCUSATEUR, VILLAGEOIS]
+R_NOMS = ["Loup-garou", "Voyante", "Sorcière", "Chasseur", "Protecteur", "Cupidon", "Ancien", "Idiot du village",
+          "Flaireur", "Accusateur", "Villageois"]
+R_EMOJIS = ["🐺", "🔮", "🧪", "🏹", "🛡", "💘", "🧓", "🤪", "🦊", "🐦", "🧑‍🌾"]
+R_COULEURS = ["#e74c3c", "#a66bdc", "#2ecc71", "#e67e22", "#3498db", "#ff6fa8", "#c9a66b", "#f1c40f", "#e8743b",
+              "#5d6d7e", "#5dade2"]
+R_TEXTES = ["Chaque nuit, choisis avec les autres loups qui dévorer. Le jour, fais-toi passer pour un villageois.",
+            "Chaque nuit, tu découvres le rôle d'un joueur. Aide le village sans te faire repérer par les loups.",
+            "Tu as une potion de vie (sauver la victime des loups) et une potion de mort (tuer quelqu'un), une fois chacune.",
+            "Si tu meurs, tu tires sur un joueur de ton choix et il meurt avec toi.",
+            "Chaque nuit, protège un joueur (toi compris) : les loups ne peuvent pas le tuer. Jamais deux fois de suite le même.",
+            "La première nuit, choisis deux amoureux. Si l'un meurt, l'autre meurt de chagrin. S'ils restent les deux derniers, ils gagnent.",
+            "Tu es coriace : tu survis à la première attaque des loups.",
+            "Si le village vote contre toi, il te reconnaît et te gracie… mais tu ne pourras plus voter.",
+            "Chaque nuit, flaire un joueur : tu sais s'il y a un loup parmi lui et ses deux voisins de siège. Sinon, tu perds ton flair.",
+            "Chaque nuit, désigne un suspect : il commencera le vote du lendemain avec 2 voix contre lui.",
+            "Trouve les loups pendant le débat et vote pour les éliminer."]
 
 // ---------- État ----------
 phase = "lobby"                // lobby → nuit → jour → vote → … → fini
@@ -57,13 +102,18 @@ vivants = []
 numero = 0
 votes_loups = []               // [loup, cible]
 votes_jour = []                // [votant, cible]
-voyante_faite = faux
-sorciere_faite = faux
+fait = []                      // les rôles qui ont fini leur action cette nuit
 potion_vie = vrai
 potion_mort = vrai
 sauve = faux
 empoisonne = rien
 tir_chasseur = rien
+protege = rien                 // protégé cette nuit
+dernier_protege = rien
+amoureux = []
+ancien_coriace = vrai
+flair_actif = vrai
+accuse = rien                  // le suspect de l'accusateur pour le vote du jour
 debat_fin = 0
 sol = []                       // les dalles de la place
 sol_cases = []                 // leurs cases (même ordre)
@@ -81,8 +131,9 @@ fonction distribuer(n)
     ajouter(roles, LOUP)
   fin
   ajouter(roles, VOYANTE)
-  si n >= 6 alors ajouter(roles, SORCIERE)
-  si n >= 7 alors ajouter(roles, CHASSEUR)
+  pour chaque r dans ROLES_EN_PLUS
+    si n >= r[2] et longueur(roles) < n alors ajouter(roles, r[1])
+  fin
   tant que longueur(roles) < n
     ajouter(roles, VILLAGEOIS)
   fin
@@ -156,44 +207,57 @@ fonction vainqueur(roles)
   retour rien
 fin
 
-fonction nom_role(r)
-  si r = LOUP alors retour "🐺 LOUP-GAROU"
-  si r = VOYANTE alors retour "🔮 VOYANTE"
-  si r = SORCIERE alors retour "🧪 SORCIÈRE"
-  si r = CHASSEUR alors retour "🏹 CHASSEUR"
-  retour "🧑‍🌾 VILLAGEOIS"
+// les amoureux gagnent s'ils sont les deux derniers en vie (et pas du même camp : sinon leur camp gagne normalement)
+fonction amoureux_gagnent(survivants, couple)
+  si longueur(couple) != 2 ou longueur(survivants) != 2 alors retour faux
+  si couple[1] pas dans survivants ou couple[2] pas dans survivants alors retour faux
+  retour (couple[1].role = LOUP) != (couple[2].role = LOUP)
 fin
 
-fonction explication(r)
-  si r = LOUP alors retour "Chaque nuit, choisis avec les autres loups qui dévorer. Le jour, fais-toi passer pour un villageois."
-  si r = VOYANTE alors retour "Chaque nuit, tu découvres le rôle d'un joueur. Aide le village sans te faire repérer par les loups."
-  si r = SORCIERE alors retour "Tu as une potion de vie (sauver la victime des loups) et une potion de mort (tuer quelqu'un), une fois chacune."
-  si r = CHASSEUR alors retour "Si tu meurs, tu tires sur un joueur de ton choix et il meurt avec toi."
-  retour "Trouve les loups pendant le débat et vote pour les éliminer."
+// les voisins de siège d'un joueur parmi les vivants (le cercle se referme)
+fonction voisins(j, cercle)
+  local i = position(cercle, j)
+  local n = longueur(cercle)
+  si i = 0 ou n < 2 alors retour []
+  local g = cercle[(i - 2 + n) % n + 1]
+  local d = cercle[i % n + 1]
+  si g = d alors retour [g]
+  retour [g, d]
+fin
+
+// le flaireur sent-il un loup chez j ou ses voisins ?
+fonction flair(j, cercle)
+  si j.role = LOUP alors retour vrai
+  pour chaque v dans voisins(j, cercle)
+    si v.role = LOUP alors retour vrai
+  fin
+  retour faux
+fin
+
+fonction info(r, liste)
+  local i = position(ROLES, r)
+  si i = 0 alors i = longueur(ROLES)
+  retour liste[i]
 fin
 
 fonction nom_court(r)
-  si r = LOUP alors retour "Loup-garou"
-  si r = VOYANTE alors retour "Voyante"
-  si r = SORCIERE alors retour "Sorcière"
-  si r = CHASSEUR alors retour "Chasseur"
-  retour "Villageois"
-fin
-
-fonction couleur_role(r)
-  si r = LOUP alors retour "#e74c3c"
-  si r = VOYANTE alors retour "#a66bdc"
-  si r = SORCIERE alors retour "#2ecc71"
-  si r = CHASSEUR alors retour "#e67e22"
-  retour "#5dade2"
+  retour info(r, R_NOMS)
 fin
 
 fonction emoji_role(r)
-  si r = LOUP alors retour "🐺"
-  si r = VOYANTE alors retour "🔮"
-  si r = SORCIERE alors retour "🧪"
-  si r = CHASSEUR alors retour "🏹"
-  retour "🧑‍🌾"
+  retour info(r, R_EMOJIS)
+fin
+
+fonction couleur_role(r)
+  retour info(r, R_COULEURS)
+fin
+
+fonction explication(r)
+  retour info(r, R_TEXTES)
+fin
+
+fonction nom_role(r)
+  retour emoji_role(r) + " " + majuscules(nom_court(r))
 fin
 
 // l'image du rôle si un staff l'a ajoutée (img:lg_loup…), sinon son emoji
@@ -316,7 +380,7 @@ fonction inscrire(j)
 fin
 
 fonction hud_lobby()
-  hud "🐺 LOUP-GAROU   ·   !lg pour jouer   ·   {longueur(inscrits)} inscrit(s), {MIN_JOUEURS} minimum   ·   !start pour lancer"
+  hud "🐺 LOUP-GAROU   ·   !lg pour jouer   ·   {longueur(inscrits)} inscrit(s), {MIN_JOUEURS} minimum   ·   !start pour lancer   ·   !roles · !top"
 fin
 
 fonction liste_noms(l)
@@ -348,13 +412,20 @@ fonction lancer(j)
   numero = 0
   potion_vie = vrai
   potion_mort = vrai
+  dernier_protege = rien
+  amoureux = []
+  ancien_coriace = vrai
+  flair_actif = vrai
+  accuse = rien
   vivants = melanger(inscrits)
-  local roles = distribuer(longueur(vivants))
+  local roles = melanger(distribuer(longueur(vivants)))
   pour i de 1 a longueur(vivants)
     local p = vivants[i]
     p.role = roles[i]
     p.en_vie = vrai
     p.siege = i
+    p.vote_perdu = faux
+    p.amoureux = rien
     etiquette p, rien
     si VILLAGE alors tp p, sieges[i]
   fin
@@ -368,7 +439,7 @@ fonction lancer(j)
     si p.role = LOUP et longueur(loups) > 1 alors dire p, "🐺 Les loups sont : {liste_noms(loups)}."
   fin
   banniere "🐺 LOUP-GAROU", 3, "#ffb3a7"
-  annoncer "🐺 La partie commence avec {longueur(vivants)} joueurs, dont {longueur(loups)} loup(s) ! Regardez votre carte (!role pour la revoir)."
+  annoncer "🐺 La partie commence avec {longueur(vivants)} joueurs, dont {longueur(loups)} loup(s) ! En jeu : {liste_roles(roles)}. (!role pour revoir ta carte)"
   attendre 6
   fermer("role")
   tant que phase != "fini" et phase != "lobby"
@@ -378,23 +449,53 @@ fonction lancer(j)
   fin
 fin
 
+// « 🐺 ×2, 🔮, 🧪 … » : les rôles en jeu, sans dire qui les a
+fonction liste_roles(roles)
+  local t = ""
+  pour chaque r dans ROLES
+    local n = 0
+    pour chaque x dans roles
+      si x = r alors n += 1
+    fin
+    si n > 0 alors
+      si t != "" alors t = t + ", "
+      t = t + emoji_role(r) + " " + nom_court(r)
+      si n > 1 alors t = t + " ×{n}"
+    fin
+  fin
+  retour t
+fin
+
 // attend jusqu'à l'heure « fin » (ou que la condition soit remplie), en mettant le bandeau à jour
 fonction patienter(fin_t, titre, condition)
   tant que maintenant() < fin_t et phase != "lobby"
-    si condition = "loups" et nuit_finie() alors sortir
-    si condition = "sorciere" et sorciere_faite alors sortir
-    si condition = "vote" et longueur(votes_jour) >= longueur(vivants) alors sortir
+    si condition = "nuit" et nuit_finie() alors sortir
+    si condition = "sorciere" et SORCIERE dans fait alors sortir
+    si condition = "cupidon" et CUPIDON dans fait alors sortir
+    si condition = "vote" et longueur(votes_jour) >= nb_votants() alors sortir
     si condition = "debat" et maintenant() >= debat_fin alors sortir
     si condition = "chasseur" et tir_chasseur != rien alors sortir
     local extra = ""
-    si condition = "vote" alors extra = "   ·   {longueur(votes_jour)}/{longueur(vivants)} votes"
+    si condition = "vote" alors extra = "   ·   {longueur(votes_jour)}/{nb_votants()} votes"
     hud "{titre}   ·   {plancher(fin_t - maintenant())} s   ·   {longueur(vivants)} vivants{extra}"
     attendre 1
   fin
 fin
 
+fonction nb_votants()
+  local n = 0
+  pour chaque p dans vivants
+    si non p.vote_perdu alors n += 1
+  fin
+  retour n
+fin
+
+// tous les rôles de la nuit ont-ils joué ?
 fonction nuit_finie()
-  si non voyante_faite et role_vivant(VOYANTE) != rien alors retour faux
+  pour chaque r dans [VOYANTE, PROTECTEUR, ACCUSATEUR]
+    si role_vivant(r) != rien et r pas dans fait alors retour faux
+  fin
+  si role_vivant(FLAIREUR) != rien et flair_actif et FLAIREUR pas dans fait alors retour faux
   pour chaque p dans vivants
     si p.role = LOUP alors
       local a_vote = faux
@@ -437,7 +538,7 @@ fonction fermer(id)
   fin
 fin
 
-// la carte de rôle (retournée la première fois) ; un loup voit aussi sa meute
+// la carte de rôle (retournée la première fois) ; un loup voit aussi sa meute, un amoureux son amour
 fonction montrer_role(p, animer)
   local items = [carte_role(p.role)]
   si p.role = LOUP alors
@@ -449,6 +550,10 @@ fonction montrer_role(p, animer)
       ajouter(items, ligne("Ta meute :", "petit", "#ff9b9b"))
       ajouter(items, rangee(meute))
     fin
+  fin
+  si p.amoureux != rien alors
+    ajouter(items, ligne("💘 Tu es amoureux de :", "petit", "#ff9bc8"))
+    ajouter(items, avatar(p.amoureux, p.amoureux.nom))
   fin
   ajouter(items, bouton("J'ai compris"))
   local opts = ""
@@ -463,35 +568,76 @@ fonction reveler(j, raison)
   fin
 fin
 
+// la première nuit, Cupidon choisit deux amoureux (un portrait, puis un autre)
+fonction nuit_cupidon()
+  local c = role_vivant(CUPIDON)
+  si c = rien ou numero != 1 alors retour rien
+  c.couple = []
+  choisir_cible(c, "cupidon", "💘 Choisis deux amoureux", vivants + [], "Personne", CUPIDON_T, "Clique sur deux portraits (toi compris si tu veux).")
+  annoncer "💘 Cupidon décoche ses flèches…"
+  patienter(maintenant() + CUPIDON_T, "🌙 Nuit 1 : Cupidon vise", "cupidon")
+  panneau c, "cupidon", rien
+  si longueur(c.couple) = 2 alors lier(c.couple[1], c.couple[2])
+fin
+
+fonction lier(a, b)
+  amoureux = [a, b]
+  a.amoureux = b
+  b.amoureux = a
+  pour chaque p dans [a, b]
+    si p.present alors
+      panneau p, "amour", "💘 Tu es amoureux !", [ligne("Cupidon t'a lié à :", "normal"), avatar(p.amoureux, p.amoureux.nom), ligne("Si l'un de vous meurt, l'autre meurt de chagrin. Si vous êtes les deux derniers, vous gagnez ensemble.", "petit", "#ffc6dd"), bouton("Compris")], "retourner"
+      dire p, "💘 Tu es amoureux de {p.amoureux.nom} ({nom_role(p.amoureux.role)})."
+    fin
+  fin
+fin
+
 fonction nuit()
   numero += 1
   phase = "nuit"
   ambiance(vrai)
   votes_loups = []
-  voyante_faite = faux
-  sorciere_faite = faux
+  fait = []
   sauve = faux
   empoisonne = rien
+  protege = rien
+  accuse = rien
   tomber_la_nuit()
-  annoncer "🌙 Nuit {numero} : le village s'endort… Les loups, la voyante et la sorcière reçoivent un panneau."
+  annoncer "🌙 Nuit {numero} : le village s'endort… Ceux qui ont un pouvoir reçoivent un panneau."
+  nuit_cupidon()
+  si phase = "lobby" alors retour rien
   pour chaque p dans vivants
     si p.role = LOUP alors
       local proies = []
       pour chaque q dans vivants
         si q.role != LOUP alors ajouter(proies, q)
       fin
-      choisir_cible(p, "loup", "🐺 Qui dévorer cette nuit ?", proies, "Personne", NUIT, "Mettez-vous d'accord avec la meute (chat privé : les loups voient vos choix).")
+      choisir_cible(p, "loup", "🐺 Qui dévorer cette nuit ?", proies, "Personne", NUIT, "Mettez-vous d'accord avec la meute (les loups voient vos choix).")
     sinon si p.role = VOYANTE alors
-      local autres = vivants + []
-      retirer(autres, p)
-      choisir_cible(p, "voyante", "🔮 Quel joueur veux-tu sonder ?", autres, "Personne", NUIT, "Tu découvriras sa carte.")
+      choisir_cible(p, "voyante", "🔮 Quel joueur veux-tu sonder ?", sauf(vivants, p), "Personne", NUIT, "Tu découvriras sa carte.")
+    sinon si p.role = PROTECTEUR alors
+      local choix_p = vivants + []
+      si dernier_protege != rien alors retirer(choix_p, dernier_protege)
+      choisir_cible(p, "protecteur", "🛡 Qui protéger cette nuit ?", choix_p, "Personne", NUIT, "Les loups ne pourront pas le tuer (pas deux fois de suite le même).")
+    sinon si p.role = FLAIREUR et flair_actif alors
+      choisir_cible(p, "flaireur", "🦊 Qui flairer ?", sauf(vivants, p), "Personne", NUIT, "Tu sauras s'il y a un loup parmi lui et ses deux voisins de siège.")
+    sinon si p.role = ACCUSATEUR alors
+      choisir_cible(p, "accusateur", "🐦 Qui accuser ?", sauf(vivants, p), "Personne", NUIT, "Il commencera le vote de demain avec 2 voix contre lui.")
     fin
   fin
-  patienter(maintenant() + NUIT, "🌙 Nuit {numero} : les loups chassent", "loups")
-  fermer("loup")
-  fermer("voyante")
+  patienter(maintenant() + NUIT, "🌙 Nuit {numero} : le village dort", "nuit")
+  pour chaque id dans ["loup", "voyante", "protecteur", "flaireur", "accusateur"]
+    fermer(id)
+  fin
   si phase = "lobby" alors retour rien
+  dernier_protege = protege
   local victime = majorite(votes_loups)
+  si victime != rien et victime = protege alors victime = rien   // le protecteur l'a sauvé (sans que personne le sache)
+  si victime != rien et victime.role = ANCIEN et ancien_coriace alors
+    ancien_coriace = faux
+    dire victime, "🧓 Les loups t'ont attaqué cette nuit… mais tu as tenu bon ! La prochaine fois, tu n'y survivras pas."
+    victime = rien
+  fin
   // la sorcière
   local s = role_vivant(SORCIERE)
   si s != rien et (potion_vie ou potion_mort) alors
@@ -501,7 +647,7 @@ fonction nuit()
       ajouter(items, ligne("Les loups ont attaqué :", "normal"))
       ajouter(items, avatar(victime, victime.nom))
     sinon
-      ajouter(items, ligne("Personne n'a été attaqué cette nuit.", "normal"))
+      ajouter(items, ligne("Personne ne va mourir sous les crocs des loups cette nuit.", "normal"))
     fin
     si victime != rien et potion_vie alors
       ajouter(items, bouton("🧪 Sauver {victime.nom} (potion de vie)", "#27ae60"))
@@ -539,18 +685,28 @@ fonction nuit()
   verifier_fin()
 fin
 
+fonction sauf(l, j)
+  local r = l + []
+  retirer(r, j)
+  retour r
+fin
+
 fonction jour()
   si phase != "jour" alors retour rien
   debat_fin = maintenant() + DEBAT
   annoncer "☀️ Débat ! Vous avez {DEBAT} secondes pour trouver les loups. Survivants : {liste_noms(vivants)}."
+  si accuse != rien et accuse dans vivants alors
+    annoncer "🐦 Un message anonyme accuse {accuse.nom} : il commence le vote avec 2 voix contre lui."
+    etiquette accuse, "🐦 accusé", "#c0c8d0"
+  fin
   patienter(debat_fin, "☀️ Jour {numero} : débat", "debat")
   si phase = "lobby" alors retour rien
   phase = "vote"
   votes_jour = []
   pour chaque p dans vivants
-    local autres = vivants + []
-    retirer(autres, p)
-    choisir_cible(p, "vote", "🗳 Qui éliminer ?", autres, "Ne pas voter", VOTE, "Clique sur un portrait (tu peux changer d'avis jusqu'à la fin).")
+    si non p.vote_perdu alors
+      choisir_cible(p, "vote", "🗳 Qui éliminer ?", sauf(vivants, p), "Ne pas voter", VOTE, "Clique sur un portrait (tu peux changer d'avis jusqu'à la fin).")
+    fin
   fin
   banniere "🗳 LE VILLAGE VOTE", 2
   annoncer "🗳 Votez dans votre panneau ({VOTE} s) !"
@@ -561,12 +717,24 @@ fonction jour()
   pour chaque v dans votes_jour
     si v[2] != rien alors ajouter(votes_reels, [v[1], v[2].nom])
   fin
+  si accuse != rien et accuse dans vivants alors
+    ajouter(votes_reels, ["accusation 1", accuse.nom])
+    ajouter(votes_reels, ["accusation 2", accuse.nom])
+    etiquette accuse, rien
+  fin
   annoncer "🗳 Résultat : {decompte(votes_reels)}."
   local nom = majorite(votes_reels)
   si nom = rien alors
     annoncer "Égalité ou aucun vote : personne n'est éliminé aujourd'hui."
   sinon
-    tuer(joueur_vivant(nom), "éliminé(e) par le village")
+    local elu = joueur_vivant(nom)
+    si elu != rien et elu.role = IDIOT et non elu.vote_perdu alors
+      elu.vote_perdu = vrai
+      annoncer "🤪 {elu.nom} était l'idiot du village ! Le village le gracie… mais il ne votera plus."
+      etiquette elu, "🤪", "#f1c40f"
+    sinon
+      tuer(elu, "éliminé(e) par le village")
+    fin
   fin
   phase = "nuit"
   verifier_fin()
@@ -601,6 +769,11 @@ fonction tuer(j, raison)
     panneau j, "chasseur", rien
     si tir_chasseur != rien alors tuer(tir_chasseur, "abattu(e) par le chasseur")
   fin
+  // l'amoureux meurt de chagrin
+  si j.amoureux != rien et j.amoureux dans vivants alors
+    annoncer "💔 {j.amoureux.nom} ne survit pas à la mort de son amour…"
+    tuer(j.amoureux, "mort(e) de chagrin")
+  fin
 fin
 
 fonction verifier_fin()
@@ -610,18 +783,23 @@ fonction verifier_fin()
     ajouter(roles, p.role)
   fin
   local v = vainqueur(roles)
+  si amoureux_gagnent(vivants, amoureux) alors v = "amoureux"
   si v = rien alors retour rien
   phase = "fini"
   voile rien, 2
   jouer_musique("", 0)
   local titre = "🐺 LES LOUPS GAGNENT"
   si v = "village" alors titre = "🎉 LE VILLAGE GAGNE"
+  si v = "amoureux" alors titre = "💘 LES AMOUREUX GAGNENT"
   banniere titre, 4
   si v = "village" alors
     annoncer "🎉 Tous les loups sont morts : LE VILLAGE GAGNE !"
+  sinon si v = "amoureux" alors
+    annoncer "💘 {amoureux[1].nom} et {amoureux[2].nom} sont les derniers : L'AMOUR GAGNE !"
   sinon
     annoncer "🐺 Les loups sont aussi nombreux que les villageois : LES LOUPS GAGNENT !"
   fin
+  noter_resultats(v)
   local cartes = []
   pour chaque p dans inscrits
     local etat_j = "💀 "
@@ -637,25 +815,61 @@ fonction verifier_fin()
     t = t + "{p.nom} : {nom_role(p.role)}"
   fin
   annoncer "Les rôles : {t}"
-  hud "🐺 LOUP-GAROU   ·   victoire : {v}   ·   !lg pour la prochaine partie"
+  hud "🐺 LOUP-GAROU   ·   victoire : {v}   ·   !lg pour la prochaine partie   ·   !top"
   attendre 10
   revenir_au_lobby()
+fin
+
+// ============================== les résultats (sauvés) ==============================
+// le camp gagnant du joueur p : vrai s'il a gagné
+fonction a_gagne(p, v)
+  si v = "amoureux" alors retour p dans amoureux
+  si v = "loups" alors retour p.role = LOUP
+  retour p.role != LOUP
+fin
+
+fonction noter_resultats(v)
+  pour chaque p dans inscrits
+    sauver(p, "parties", charger(p, "parties", 0) + 1)
+    si a_gagne(p, v) alors
+      sauver(p, "victoires", charger(p, "victoires", 0) + 1)
+      si p.role = LOUP alors sauver(p, "victoires_loup", charger(p, "victoires_loup", 0) + 1)
+    fin
+  fin
+fin
+
+fonction montrer_top(j)
+  local t = classement("victoires", 10)
+  si longueur(t) = 0 alors
+    dire j, "🏆 Personne n'a encore gagné de partie."
+    retour rien
+  fin
+  local s = "🏆 Les meilleurs :"
+  local r = 1
+  pour chaque l dans t
+    s = s + "  {r}. {l[1]} ({l[2]})"
+    r += 1
+  fin
+  dire j, s
 fin
 
 fonction revenir_au_lobby()
   voile rien, 1
   jouer_musique("", 0)
-  pour chaque id dans ["role", "loup", "voyante", "vision", "sorciere", "poison", "vote", "chasseur"]
+  pour chaque id dans ["role", "loup", "voyante", "vision", "sorciere", "poison", "vote", "chasseur", "cupidon", "amour", "protecteur", "flaireur", "flair", "accusateur"]
     fermer(id)
   fin
   pour chaque p dans inscrits
     etiquette p, rien
     p.siege = 0
+    p.amoureux = rien
+    p.vote_perdu = faux
     si VILLAGE et p.present alors tp p, HALL
   fin
   phase = "lobby"
   inscrits = []
   vivants = []
+  amoureux = []
   hud_lobby()
 fin
 
@@ -680,8 +894,8 @@ quand choisit "loup"
 fin
 
 quand choisit "voyante"
-  si phase != "nuit" ou moi.role != VOYANTE ou voyante_faite ou choix < 1 alors stop
-  voyante_faite = vrai
+  si phase != "nuit" ou moi.role != VOYANTE ou VOYANTE dans fait ou choix < 1 alors stop
+  ajouter(fait, VOYANTE)
   panneau moi, "voyante", rien
   local cibles = moi.cibles
   si choix > longueur(cibles) alors stop
@@ -690,26 +904,79 @@ quand choisit "voyante"
   dire "🔮 {c.nom} est : {nom_role(c.role)}."
 fin
 
+quand choisit "protecteur"
+  si phase != "nuit" ou moi.role != PROTECTEUR ou PROTECTEUR dans fait ou choix < 1 alors stop
+  ajouter(fait, PROTECTEUR)
+  panneau moi, "protecteur", rien
+  local cibles = moi.cibles
+  si choix > longueur(cibles) alors stop
+  protege = cibles[choix]
+  dire "🛡 Tu protèges {protege.nom} cette nuit."
+fin
+
+quand choisit "flaireur"
+  si phase != "nuit" ou moi.role != FLAIREUR ou FLAIREUR dans fait ou choix < 1 alors stop
+  ajouter(fait, FLAIREUR)
+  panneau moi, "flaireur", rien
+  local cibles = moi.cibles
+  si choix > longueur(cibles) alors stop
+  local c = cibles[choix]
+  local autour = liste_noms([c] + voisins(c, vivants))
+  si flair(c, vivants) alors
+    panneau moi, "flair", "🦊 Ton flair", [ligne("Ça sent le loup !", "grand", "#ff9b9b"), ligne("Il y a au moins un loup parmi : {autour}.", "normal"), bouton("Fermer")]
+  sinon
+    flair_actif = faux
+    panneau moi, "flair", "🦊 Ton flair", [ligne("Rien…", "grand"), ligne("Aucun loup parmi : {autour}. Tu perds ton flair.", "normal"), bouton("Fermer")]
+  fin
+fin
+
+quand choisit "accusateur"
+  si phase != "nuit" ou moi.role != ACCUSATEUR ou ACCUSATEUR dans fait ou choix < 1 alors stop
+  ajouter(fait, ACCUSATEUR)
+  panneau moi, "accusateur", rien
+  local cibles = moi.cibles
+  si choix > longueur(cibles) alors stop
+  accuse = cibles[choix]
+  dire "🐦 Demain, {accuse.nom} commencera le vote avec 2 voix contre lui."
+fin
+
+quand choisit "cupidon"
+  si phase != "nuit" ou moi.role != CUPIDON ou CUPIDON dans fait ou choix < 1 alors stop
+  local cibles = moi.cibles
+  si choix > longueur(cibles) alors
+    ajouter(fait, CUPIDON)
+    panneau moi, "cupidon", rien
+    stop
+  fin
+  local c = cibles[choix]
+  si c dans moi.couple alors stop
+  ajouter(moi.couple, c)
+  si longueur(moi.couple) = 1 alors
+    dire "💘 Premier amoureux : {c.nom}. Choisis le second."
+  sinon
+    dire "💘 {moi.couple[1].nom} et {moi.couple[2].nom} sont désormais amoureux."
+    ajouter(fait, CUPIDON)
+  fin
+fin
+
 quand choisit "sorciere"
-  si moi.role != SORCIERE ou sorciere_faite ou choix < 1 ou choix > longueur(moi.actions) alors stop
+  si moi.role != SORCIERE ou SORCIERE dans fait ou choix < 1 ou choix > longueur(moi.actions) alors stop
   local action = moi.actions[choix]
   si action = "sauver" et potion_vie alors
     sauve = vrai
     potion_vie = faux
     dire "🧪 Tu as sauvé la victime."
-    sorciere_faite = vrai
+    ajouter(fait, SORCIERE)
   sinon si action = "poison" et potion_mort alors
-    local autres = vivants + []
-    retirer(autres, moi)
-    choisir_cible(moi, "poison", "☠ Qui empoisonner ?", autres, "Personne", 0, "")
+    choisir_cible(moi, "poison", "☠ Qui empoisonner ?", sauf(vivants, moi), "Personne", 0, "")
   sinon
-    sorciere_faite = vrai
+    ajouter(fait, SORCIERE)
   fin
 fin
 
 quand choisit "poison"
-  si moi.role != SORCIERE ou sorciere_faite ou choix < 1 alors stop
-  sorciere_faite = vrai
+  si moi.role != SORCIERE ou SORCIERE dans fait ou choix < 1 alors stop
+  ajouter(fait, SORCIERE)
   panneau moi, "poison", rien
   local cibles = moi.cibles
   si choix > longueur(cibles) ou non potion_mort alors stop
@@ -719,7 +986,7 @@ quand choisit "poison"
 fin
 
 quand choisit "vote"
-  si phase != "vote" ou moi pas dans vivants ou choix < 1 alors stop
+  si phase != "vote" ou moi pas dans vivants ou moi.vote_perdu ou choix < 1 alors stop
   local cibles = moi.cibles
   local c = rien
   si choix <= longueur(cibles) alors c = cibles[choix]
@@ -751,7 +1018,7 @@ fin
 
 quand entre
   attendre 0.5
-  dire "🐺 Loup-garou ! Tape !lg pour t'inscrire à la prochaine partie."
+  dire "🐺 Loup-garou ! Tape !lg pour t'inscrire à la prochaine partie (!roles pour les rôles)."
 fin
 
 quand sort
@@ -783,6 +1050,19 @@ quand dit
     fin
   sinon si m = "!role" alors
     si moi dans inscrits et phase != "lobby" alors montrer_role(moi, faux)
+  sinon si m = "!roles" alors
+    local cartes = []
+    pour chaque r dans ROLES
+      ajouter(cartes, carte_role(r))
+    fin
+    panneau moi, "roles", "Les rôles du village", [rangee(cartes), bouton("Fermer")], "large"
+  sinon si m = "!stats" alors
+    local p = charger(moi, "parties", 0)
+    local v = charger(moi, "victoires", 0)
+    local vl = charger(moi, "victoires_loup", 0)
+    dire "📊 {moi.nom} : {p} partie(s), {v} victoire(s), dont {vl} en loup."
+  sinon si m = "!top" alors
+    montrer_top(moi)
   sinon si m = "!start" alors
     si non est_admin(moi) alors
       dire "Seuls les organisateurs peuvent lancer la partie."
@@ -803,7 +1083,7 @@ fin
 
 // ============================== tests ==============================
 test "les rôles selon le nombre de joueurs"
-  pour chaque n dans [4, 6, 7, 10, 18]
+  pour chaque n dans [4, 5, 6, 7, 8, 10, 12, 18]
     local r = distribuer(n)
     local loups = 0
     pour chaque x dans r
@@ -811,10 +1091,20 @@ test "les rôles selon le nombre de joueurs"
     fin
     verifier longueur(r) = n, "{n} joueurs : {n} rôles"
     verifier VOYANTE dans r, "{n} joueurs : une voyante"
-    si n = 4 alors verifier loups = 1 et SORCIERE pas dans r, "4 joueurs : 1 loup, pas de sorcière"
+    si n = 4 alors verifier loups = 1 et SORCIERE pas dans r et PROTECTEUR pas dans r, "4 joueurs : 1 loup, ni sorcière ni protecteur"
+    si n = 5 alors verifier PROTECTEUR dans r, "5 joueurs : un protecteur"
     si n = 7 alors verifier loups = 2 et SORCIERE dans r et CHASSEUR dans r, "7 joueurs : 2 loups, sorcière et chasseur"
-    si n = 10 alors verifier loups = 3, "10 joueurs : 3 loups"
+    si n = 8 alors verifier CUPIDON dans r, "8 joueurs : Cupidon"
+    si n = 10 alors verifier loups = 3 et IDIOT dans r et ANCIEN dans r, "10 joueurs : 3 loups, l'ancien et l'idiot"
+    si n = 12 alors verifier FLAIREUR dans r et ACCUSATEUR dans r, "12 joueurs : tous les rôles"
   fin
+fin
+
+test "chaque rôle a son nom, son emoji, sa couleur et son texte"
+  verifier longueur(R_NOMS) = longueur(ROLES) et longueur(R_EMOJIS) = longueur(ROLES), "listes complètes (noms, emoji)"
+  verifier longueur(R_COULEURS) = longueur(ROLES) et longueur(R_TEXTES) = longueur(ROLES), "listes complètes (couleurs, textes)"
+  verifier nom_court(IDIOT) = "Idiot du village" et emoji_role(CUPIDON) = "💘", "les infos d'un rôle"
+  verifier nom_role(LOUP) = "🐺 LOUP-GAROU", "le nom en majuscules"
 fin
 
 test "la majorité des votes"
@@ -825,6 +1115,7 @@ test "la majorité des votes"
   verifier decompte([]) = "aucun vote", "décompte vide"
   verifier majorite([["a", "y"], ["b", "x"], ["c", "x"], ["d", "y"], ["e", "x"]]) = "x", "3 voix contre 2"
   verifier decompte([["a", "x"], ["b", "x"], ["c", "y"]]) = "x : 2 voix, y : 1 voix", "le décompte"
+  verifier majorite([["a", "y"], ["accusation 1", "x"], ["accusation 2", "x"]]) = "x", "les 2 voix de l'accusateur comptent"
 fin
 
 test "qui gagne"
@@ -832,6 +1123,34 @@ test "qui gagne"
   verifier vainqueur([LOUP, VILLAGEOIS]) = "loups", "1 loup contre 1 : les loups gagnent"
   verifier vainqueur([LOUP, LOUP, VILLAGEOIS, CHASSEUR]) = "loups", "2 contre 2 : les loups gagnent"
   verifier vainqueur([LOUP, VILLAGEOIS, VOYANTE]) = rien, "1 contre 2 : la partie continue"
+fin
+
+test "les amoureux"
+  local a = creer_bot("A", "hd-180-1", case(1, 1))
+  local b = creer_bot("B", "hd-180-1", case(1, 2))
+  local c = creer_bot("C", "hd-180-1", case(1, 3))
+  a.role = LOUP
+  b.role = VILLAGEOIS
+  c.role = VILLAGEOIS
+  verifier amoureux_gagnent([a, b], [a, b]), "un loup et un villageois derniers : les amoureux gagnent"
+  verifier non amoureux_gagnent([a, b, c], [a, b]), "il reste quelqu'un d'autre : pas encore"
+  verifier non amoureux_gagnent([b, c], [b, c]), "deux villageois : c'est le village qui gagne"
+fin
+
+test "le flaireur et les voisins de siège"
+  local a = creer_bot("A", "hd-180-1", case(1, 1))
+  local b = creer_bot("B", "hd-180-1", case(1, 2))
+  local c = creer_bot("C", "hd-180-1", case(1, 3))
+  local d = creer_bot("D", "hd-180-1", case(1, 4))
+  a.role = LOUP
+  b.role = VILLAGEOIS
+  c.role = VILLAGEOIS
+  d.role = VILLAGEOIS
+  local cercle = [a, b, c, d]
+  verifier voisins(b, cercle) = [a, c], "les voisins de B : A et C"
+  verifier voisins(a, cercle) = [d, b], "le cercle se referme : les voisins de A sont D et B"
+  verifier flair(b, cercle), "B est à côté du loup"
+  verifier non flair(c, cercle), "C, B et D : pas de loup"
 fin
 
 test "le lobby"
@@ -867,7 +1186,8 @@ fin
 test "les panneaux se construisent"
   vivants = [moi]
   inscrits = [moi]
-  pour chaque r dans [LOUP, VOYANTE, SORCIERE, CHASSEUR, VILLAGEOIS]
+  moi.amoureux = rien
+  pour chaque r dans ROLES
     moi.role = r
     montrer_role(moi, vrai)
   fin
@@ -878,4 +1198,15 @@ test "les panneaux se construisent"
   tomber_la_nuit()
   lever_le_jour()
   verifier image_role(LOUP) = "🐺" ou image_role(LOUP) = "img:lg_loup", "image ou emoji du loup"
+  verifier liste_roles([LOUP, LOUP, VOYANTE]) = "🐺 Loup-garou ×2, 🔮 Voyante", "les rôles en jeu"
+fin
+
+test "les résultats sont sauvés"
+  inscrits = [moi]
+  moi.role = LOUP
+  amoureux = []
+  noter_resultats("loups")
+  verifier charger(moi, "parties", 0) = 1 et charger(moi, "victoires", 0) = 1 et charger(moi, "victoires_loup", 0) = 1, "une victoire de loup"
+  noter_resultats("village")
+  verifier charger(moi, "parties", 0) = 2 et charger(moi, "victoires", 0) = 1, "une défaite : pas de victoire en plus"
 fin
