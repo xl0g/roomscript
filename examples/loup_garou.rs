@@ -32,7 +32,8 @@
 // Images et sons (facultatifs : sans eux, les cartes ont des emoji et le jeu est muet). Un staff les ajoute une fois :
 //   :script image lg_loup https://…/loup.png   (lg_ + le rôle : loup, voyante, sorciere, chasseur, protecteur,
 //                                               cupidon, ancien, idiot, flaireur, accusateur, villageois)
-//   :script son lg_hurlement https://…/loup.mp3    (et lg_mort, lg_cloche ; lg_nuit et lg_jour : musiques en boucle)
+//   :script son lg_hurlement https://…/loup.mp3    (et lg_mort, lg_cloche ; lg_nuit et lg_jour : musiques en boucle ;
+//                                                   avec une seule des deux, elle joue toute la partie)
 
 // ---------- Réglages ----------
 ADMINS = ["DarkZone"]          // qui peut faire !start, !vote et !reset ; [] = tout le monde
@@ -329,14 +330,16 @@ fonction tomber_la_nuit()
   voile "#060a28", 0.7, 3
   banniere "🌙 LA NUIT TOMBE…", 3, "#b8c7ff"
   jouer_son("hurlement", 90)
-  jouer_musique("nuit", 35)
+  // pas de musique de nuit : celle du jour continue
+  si existe_media("son:lg_nuit") alors jouer_musique("nuit", 35)
 fin
 
 fonction lever_le_jour()
   voile rien, 3
   banniere "☀️ LE JOUR SE LÈVE", 3, "#ffe27a"
   jouer_son("cloche", 80)
-  jouer_musique("jour", 30)
+  // pas de musique de jour : celle de la nuit continue (au lieu de couper le son)
+  si existe_media("son:lg_jour") alors jouer_musique("jour", 30)
 fin
 
 // le sol bleu la nuit, jaune le jour ; les sièges des vivants en cyan, ceux des morts en noir
