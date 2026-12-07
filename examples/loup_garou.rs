@@ -37,7 +37,8 @@
 
 // ---------- Réglages ----------
 ADMINS = ["DarkZone"]          // qui peut faire !start, !vote et !reset ; [] = tout le monde
-MIN_JOUEURS = 4
+MIN_JOUEURS = 1                // 1 : on peut lancer seul pour essayer (la partie ne finit pas, !reset pour arrêter) ;
+                               // mets 4 pour les vraies parties
 MAX_JOUEURS = 18
 NUIT = 40                      // secondes pour les rôles de la nuit
 SORCIERE_T = 20                // secondes pour la sorcière
@@ -59,6 +60,9 @@ C_JOUR = 13                    // jaune le jour
 C_SIEGE = 10                   // cyan : un siège occupé
 C_MORT = 0                     // noir : le siège d'un mort
 C_FEU = 14                     // orange
+OBSCURITE = vrai               // la nuit : la room dans le noir, éclairée par le feu et un halo autour des vivants
+                               // (faux : un simple voile bleu sur l'écran)
+NOIR = 0.9                     // l'obscurité de la nuit (0 à 1)
 
 // ---------- Les rôles ----------
 LOUP = "loup"
@@ -124,6 +128,7 @@ feu = rien
 // ============================== les règles (sans room : testées plus bas) ==============================
 // les rôles pour n joueurs, à distribuer au hasard
 fonction distribuer(n)
+  si n < 2 alors retour [VOYANTE]                  // seul pour essayer
   local nb_loups = 1
   si n >= 6 alors nb_loups = 2
   si n >= 10 alors nb_loups = 3
@@ -327,7 +332,15 @@ fin
 
 // la nuit tombe / le jour se lève : voile sur la room, bannière, musique
 fonction tomber_la_nuit()
-  voile "#060a28", 0.7, 3
+  si OBSCURITE alors
+    obscurite NOIR, "#050816"
+    si feu != rien alors lumiere feu, 5, "#ff9a3c"
+    pour chaque p dans vivants
+      lumiere p, 1.6, "#cfe0ff"
+    fin
+  sinon
+    voile "#060a28", 0.7, 3
+  fin
   banniere "🌙 LA NUIT TOMBE…", 3, "#b8c7ff"
   jouer_son("hurlement", 90)
   // pas de musique de nuit : celle du jour continue
@@ -336,6 +349,7 @@ fin
 
 fonction lever_le_jour()
   voile rien, 3
+  eteindre()
   banniere "☀️ LE JOUR SE LÈVE", 3, "#ffe27a"
   jouer_son("cloche", 80)
   // pas de musique de jour : celle de la nuit continue (au lieu de couper le son)
@@ -443,6 +457,7 @@ fonction lancer(j)
   fin
   banniere "🐺 LOUP-GAROU", 3, "#ffb3a7"
   annoncer "🐺 La partie commence avec {longueur(vivants)} joueurs, dont {longueur(loups)} loup(s) ! En jeu : {liste_roles(roles)}. (!role pour revoir ta carte)"
+  si longueur(vivants) = 1 alors annoncer "🧪 Partie d'essai en solo : les nuits et les jours s'enchaînent sans fin. !reset pour arrêter."
   attendre 6
   fermer("role")
   tant que phase != "fini" et phase != "lobby"
@@ -688,6 +703,15 @@ fonction nuit()
   verifier_fin()
 fin
 
+// le jour (ou à la fin) : plus d'obscurité ni de halos
+fonction eteindre()
+  obscurite rien
+  si feu != rien alors lumiere feu, rien
+  pour chaque p dans inscrits
+    lumiere p, rien
+  fin
+fin
+
 fonction sauf(l, j)
   local r = l + []
   retirer(r, j)
@@ -753,6 +777,7 @@ fin
 fonction tuer(j, raison)
   si j = rien ou j pas dans vivants alors retour rien
   retirer(vivants, j)
+  lumiere j, rien
   j.en_vie = faux
   etiquette j, "💀", "#dddddd"
   flash "#8b0000", 0.6
@@ -781,6 +806,7 @@ fin
 
 fonction verifier_fin()
   si phase = "lobby" ou phase = "fini" alors retour rien
+  si longueur(inscrits) < 2 alors retour rien      // seul pour essayer : la partie continue (!reset pour arrêter)
   local roles = []
   pour chaque p dans vivants
     ajouter(roles, p.role)
@@ -790,6 +816,7 @@ fonction verifier_fin()
   si v = rien alors retour rien
   phase = "fini"
   voile rien, 2
+  eteindre()
   jouer_musique("", 0)
   local titre = "🐺 LES LOUPS GAGNENT"
   si v = "village" alors titre = "🎉 LE VILLAGE GAGNE"
@@ -858,6 +885,7 @@ fin
 
 fonction revenir_au_lobby()
   voile rien, 1
+  eteindre()
   jouer_musique("", 0)
   pour chaque id dans ["role", "loup", "voyante", "vision", "sorciere", "poison", "vote", "chasseur", "cupidon", "amour", "protecteur", "flaireur", "flair", "accusateur"]
     fermer(id)
@@ -1086,7 +1114,7 @@ fin
 
 // ============================== tests ==============================
 test "les rôles selon le nombre de joueurs"
-  pour chaque n dans [4, 5, 6, 7, 8, 10, 12, 18]
+  pour chaque n dans [1, 4, 5, 6, 7, 8, 10, 12, 18]
     local r = distribuer(n)
     local loups = 0
     pour chaque x dans r
@@ -1094,6 +1122,7 @@ test "les rôles selon le nombre de joueurs"
     fin
     verifier longueur(r) = n, "{n} joueurs : {n} rôles"
     verifier VOYANTE dans r, "{n} joueurs : une voyante"
+    si n = 1 alors verifier r = [VOYANTE], "seul : la voyante, pour essayer"
     si n = 4 alors verifier loups = 1 et SORCIERE pas dans r et PROTECTEUR pas dans r, "4 joueurs : 1 loup, ni sorcière ni protecteur"
     si n = 5 alors verifier PROTECTEUR dans r, "5 joueurs : un protecteur"
     si n = 7 alors verifier loups = 2 et SORCIERE dans r et CHASSEUR dans r, "7 joueurs : 2 loups, sorcière et chasseur"
@@ -1200,6 +1229,10 @@ test "les panneaux se construisent"
   fermer("vote")
   tomber_la_nuit()
   lever_le_jour()
+  OBSCURITE = faux
+  tomber_la_nuit()
+  lever_le_jour()
+  OBSCURITE = vrai
   verifier image_role(LOUP) = "🐺" ou image_role(LOUP) = "img:lg_loup", "image ou emoji du loup"
   verifier liste_roles([LOUP, LOUP, VOYANTE]) = "🐺 Loup-garou ×2, 🔮 Voyante", "les rôles en jeu"
 fin
